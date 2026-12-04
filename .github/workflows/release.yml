@@ -38,17 +38,26 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Decode signing keystore
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "${{ github.workspace }}/release.p12"
+
       - name: Build APK
         working-directory: android-app
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/release.p12
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          gradle assembleDebug --no-daemon \
+          gradle assembleRelease --no-daemon \
             -PappVersionName="${{ steps.ver.outputs.version }}" \
             -PappVersionCode="${{ github.run_number }}"
 
       - name: Stage APK
         run: |
           mkdir -p dist
-          cp android-app/app/build/outputs/apk/debug/app-debug.apk dist/TransFile-OnePlus.apk
+          cp android-app/app/build/outputs/apk/release/app-release.apk dist/TransFile-OnePlus.apk
 
       - uses: actions/upload-artifact@v4
         with:

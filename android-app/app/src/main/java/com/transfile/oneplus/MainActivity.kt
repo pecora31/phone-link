@@ -31,12 +31,12 @@ class MainActivity : AppCompatActivity() {
         val raw = result.contents ?: return@registerForActivityResult
         val parsed = Prefs.parseQrPayload(raw)
         if (parsed == null) {
-            Toast.makeText(this, "Mã QR không phải của TransFile", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Invalid QR", Toast.LENGTH_LONG).show()
             return@registerForActivityResult
         }
         Prefs.savePair(this, parsed)
         syncUiFromPrefs()
-        Toast.makeText(this, "Đã ghép nối với ${parsed.name}", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Paired · ${parsed.name}", Toast.LENGTH_SHORT).show()
         testPing()
     }
 
@@ -51,7 +51,7 @@ class MainActivity : AppCompatActivity() {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         ContextCompat.startForegroundService(this, svcIntent)
-        Toast.makeText(this, "Đang gửi ${uris.size} tệp...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Sending ${uris.size}...", Toast.LENGTH_SHORT).show()
     }
 
     private val notifPermLauncher = registerForActivityResult(
@@ -69,7 +69,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnScanQr.setOnClickListener {
             val opts = ScanOptions().apply {
                 setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                setPrompt("Quét mã QR trên máy Windows (/pair)")
+                setPrompt("")
                 setBeepEnabled(false)
                 setOrientationLocked(false)
             }
@@ -130,9 +130,9 @@ class MainActivity : AppCompatActivity() {
         binding.switchImageBitmap.isChecked = Prefs.isImageAsBitmap(this)
 
         binding.txtStatus.text = if (Prefs.isConfigured(this)) {
-            "Đã cấu hình: ${Prefs.getPcName(this)} (${Prefs.getActiveHost(this)}:${Prefs.getPort(this)})"
+            "${Prefs.getPcName(this)} · ${Prefs.getActiveHost(this)}:${Prefs.getPort(this)}"
         } else {
-            "Chưa ghép nối — bấm Quét QR ghép nối trên PC"
+            "Not paired"
         }
     }
 
@@ -146,30 +146,30 @@ class MainActivity : AppCompatActivity() {
 
     private fun ensureConfigured(): Boolean {
         if (Prefs.isConfigured(this)) return true
-        Toast.makeText(this, "Hãy quét mã QR hoặc nhập IP + Token trước", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Pair with PC first", Toast.LENGTH_LONG).show()
         return false
     }
 
     private fun testPing() {
-        binding.txtStatus.text = "Đang kiểm tra kết nối..."
+        binding.txtStatus.text = "Checking..."
         scope.launch {
             val reachable = withContext(Dispatchers.IO) {
                 TransFileClient.resolveReachableHost(this@MainActivity)
             }
             binding.txtStatus.text = if (reachable != null) {
-                "Kết nối OK → $reachable:${Prefs.getPort(this@MainActivity)}"
+                "Connected · $reachable:${Prefs.getPort(this@MainActivity)}"
             } else {
-                "Không ping được PC (kiểm tra Wi-Fi / Firewall / IP)"
+                "Unreachable"
             }
         }
     }
 
     private fun discoverPc() {
-        binding.txtStatus.text = "Đang tìm máy Windows trong Wi-Fi..."
+        binding.txtStatus.text = "Searching..."
         scope.launch {
             val found = withContext(Dispatchers.IO) { TransFileClient.discoverOnLan() }
             if (found.isEmpty()) {
-                binding.txtStatus.text = "Không thấy máy nào (hãy mở TransFile trên PC & mở Firewall UDP 8788)"
+                binding.txtStatus.text = "No PC found"
                 return@launch
             }
             if (found.size == 1) {
@@ -177,11 +177,11 @@ class MainActivity : AppCompatActivity() {
                 binding.edtHost.setText(pc.ip)
                 binding.edtPort.setText(pc.port.toString())
                 saveManualConfig()
-                binding.txtStatus.text = "Tìm thấy ${pc.hostname} (${pc.ip}). Hãy nhập/quét Token."
+                binding.txtStatus.text = "Found ${pc.hostname} · ${pc.ip}"
             } else {
                 val labels = found.map { "${it.hostname} (${it.ip}:${it.port})" }.toTypedArray()
                 AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Chọn máy Windows")
+                    .setTitle("Select PC")
                     .setItems(labels) { _, idx ->
                         val pc = found[idx]
                         binding.edtHost.setText(pc.ip)
@@ -197,10 +197,10 @@ class MainActivity : AppCompatActivity() {
         if (!ensureConfigured()) return
         val text = binding.edtText.text?.toString().orEmpty()
         if (text.isBlank()) {
-            Toast.makeText(this, "Hãy nhập chữ hoặc dán link trước", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Empty text", Toast.LENGTH_SHORT).show()
             return
         }
-        binding.txtStatus.text = "Đang gửi text..."
+        binding.txtStatus.text = "Sending..."
         scope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 TransFileClient.sendText(this@MainActivity, text, target)

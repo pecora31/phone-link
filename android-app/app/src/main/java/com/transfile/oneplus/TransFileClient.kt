@@ -113,7 +113,7 @@ object TransFileClient {
 
     fun sendText(ctx: Context, text: String, target: String): UploadOutcome {
         val host = resolveReachableHost(ctx)
-            ?: return UploadOutcome(false, "Không kết nối được tới máy Windows")
+            ?: return UploadOutcome(false, "PC unreachable")
         val port = Prefs.getPort(ctx)
         val token = Prefs.getToken(ctx)
 
@@ -133,14 +133,14 @@ object TransFileClient {
                 val body = resp.body?.string().orEmpty()
                 val json = runCatching { JSONObject(body) }.getOrNull()
                 if (resp.isSuccessful && json?.optBoolean("ok") == true) {
-                    UploadOutcome(true, json.optString("message", "Đã gửi thành công"))
+                    UploadOutcome(true, json.optString("message", "Sent"))
                 } else {
                     val err = json?.optString("error").orEmpty().ifBlank { "HTTP ${resp.code}" }
                     UploadOutcome(false, err)
                 }
             }
         } catch (e: Exception) {
-            UploadOutcome(false, e.localizedMessage ?: "Lỗi mạng")
+            UploadOutcome(false, e.localizedMessage ?: "Network error")
         }
     }
 
@@ -151,7 +151,7 @@ object TransFileClient {
         onProgress: (sentBytes: Long, totalBytes: Long) -> Unit
     ): UploadOutcome {
         val host = resolveReachableHost(ctx)
-            ?: return UploadOutcome(false, "Không kết nối được tới máy Windows")
+            ?: return UploadOutcome(false, "PC unreachable")
         val port = Prefs.getPort(ctx)
         val token = Prefs.getToken(ctx)
         val imageMode = if (Prefs.isImageAsBitmap(ctx)) "bitmap" else "file"
@@ -192,14 +192,14 @@ object TransFileClient {
                 val body = resp.body?.string().orEmpty()
                 val json = runCatching { JSONObject(body) }.getOrNull()
                 if (resp.isSuccessful && json?.optBoolean("ok") == true) {
-                    UploadOutcome(true, json.optString("message", "Đã gửi xong"))
+                    UploadOutcome(true, json.optString("message", "Sent"))
                 } else {
                     val err = json?.optString("error").orEmpty().ifBlank { "HTTP ${resp.code}" }
                     UploadOutcome(false, err)
                 }
             }
         } catch (e: Exception) {
-            UploadOutcome(false, e.localizedMessage ?: "Lỗi truyền tệp")
+            UploadOutcome(false, e.localizedMessage ?: "Transfer failed")
         }
     }
 

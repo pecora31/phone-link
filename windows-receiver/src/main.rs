@@ -56,7 +56,7 @@ impl ApplicationHandler<UserEvent> for TrayApp {
 }
 
 fn create_tray_icon_image() -> Icon {
-    // 32x32 RGBA rounded badge with upward transfer arrow motif
+    // 32x32 monochrome Vercel-style badge: pure black rounded square with white upward arrow + base bar
     let size = 32usize;
     let mut rgba = vec![0u8; size * size * 4];
     for y in 0..size {
@@ -64,16 +64,20 @@ fn create_tray_icon_image() -> Icon {
             let idx = (y * size + x) * 4;
             let dx = (x as f32 - 15.5).abs();
             let dy = (y as f32 - 15.5).abs();
-            let in_box = dx <= 14.0 && dy <= 14.0 && (dx <= 10.0 || dy <= 10.0 || (dx - 10.0).hypot(dy - 10.0) <= 4.0);
+            let in_box = dx <= 14.5
+                && dy <= 14.5
+                && (dx <= 10.0 || dy <= 10.0 || (dx - 10.0).hypot(dy - 10.0) <= 4.5);
 
             if !in_box {
                 continue;
             }
 
-            // Up/down transfer motif in white
-            let arrow_head = y >= 6 && y <= 14 && (x as isize - 15).abs() <= (y as isize - 6) && (x as isize - 16).abs() <= (y as isize - 6);
-            let stem = (x == 15 || x == 16) && y >= 10 && y <= 23;
-            let base_bar = y >= 24 && y <= 26 && x >= 8 && x <= 23;
+            let arrow_head = y >= 6
+                && y <= 14
+                && (x as isize - 15).abs() <= (y as isize - 6)
+                && (x as isize - 16).abs() <= (y as isize - 6);
+            let stem = (x == 15 || x == 16) && y >= 10 && y <= 21;
+            let base_bar = y >= 24 && y <= 26 && x >= 9 && x <= 22;
 
             if arrow_head || stem || base_bar {
                 rgba[idx] = 255;
@@ -81,10 +85,9 @@ fn create_tray_icon_image() -> Icon {
                 rgba[idx + 2] = 255;
                 rgba[idx + 3] = 255;
             } else {
-                // Sky/Teal gradient (#0284c7 -> #0ea5e9)
-                rgba[idx] = 2;
-                rgba[idx + 1] = 132 + ((y as u8) * 2).min(45);
-                rgba[idx + 2] = 199 + (y as u8).min(40);
+                rgba[idx] = 0;
+                rgba[idx + 1] = 0;
+                rgba[idx + 2] = 0;
                 rgba[idx + 3] = 255;
             }
         }
@@ -173,14 +176,10 @@ fn main() -> anyhow::Result<()> {
     let proxy = event_loop.create_proxy();
 
     let menu = Menu::new();
-    let status_item = MenuItem::new(
-        format!("TransFile đang chạy (:{})", config.port),
-        false,
-        None,
-    );
-    let pair_item = MenuItem::new("Mở mã QR ghép nối điện thoại", true, None);
-    let folder_item = MenuItem::new("Mở thư mục Phone files", true, None);
-    let quit_item = MenuItem::new("Thoát TransFile", true, None);
+    let status_item = MenuItem::new(format!("Listening · :{}", config.port), false, None);
+    let pair_item = MenuItem::new("Pair QR", true, None);
+    let folder_item = MenuItem::new("Phone files", true, None);
+    let quit_item = MenuItem::new("Quit", true, None);
 
     let id_pair = pair_item.id().clone();
     let id_folder = folder_item.id().clone();

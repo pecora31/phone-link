@@ -17,7 +17,7 @@ class ShareReceiverActivity : AppCompatActivity() {
         if (!Prefs.isConfigured(this)) {
             Toast.makeText(
                 this,
-                "Hãy quét mã QR trên máy Windows để ghép nối trước",
+                "Pair with PC first",
                 Toast.LENGTH_LONG
             ).show()
             startActivity(Intent(this, MainActivity::class.java))
@@ -36,7 +36,7 @@ class ShareReceiverActivity : AppCompatActivity() {
         val sharedText = intent?.getStringExtra(Intent.EXTRA_TEXT)
 
         if (uris.isEmpty() && sharedText.isNullOrBlank()) {
-            Toast.makeText(this, "Không đọc được nội dung chia sẻ", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Unsupported share item", Toast.LENGTH_SHORT).show()
             finish()
             return
         }
@@ -57,8 +57,8 @@ class ShareReceiverActivity : AppCompatActivity() {
         }
 
         ContextCompat.startForegroundService(this, svcIntent)
-        val label = if (target == "clipboard") "PC Clipboard" else "Phone files"
-        Toast.makeText(this, "Đang gửi tới $label...", Toast.LENGTH_SHORT).show()
+        val label = if (target == "clipboard") "Clipboard" else "Phone files"
+        Toast.makeText(this, "Sending -> $label", Toast.LENGTH_SHORT).show()
         finish()
     }
 

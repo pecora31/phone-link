@@ -192,8 +192,8 @@ async fn api_text(
             .to_string();
         notify::show_toast(
             state.config.show_notifications,
-            "TransFile — Đã lưu ghi chú",
-            &format!("Đã lưu {name} vào Phone files"),
+            "Saved",
+            &format!("{name} -> Phone files"),
         );
         return Json(UploadResponse {
             ok: true,
@@ -213,7 +213,7 @@ async fn api_text(
             let preview: String = payload.text.chars().take(60).collect();
             notify::show_toast(
                 state.config.show_notifications,
-                "TransFile — Đã copy Text (Ctrl+V)",
+                "Copied text",
                 &preview,
             );
             Json(UploadResponse {
@@ -362,7 +362,7 @@ async fn api_upload(
                 Ok(Ok(())) => {
                     notify::show_toast(
                         state.config.show_notifications,
-                        "TransFile — Đã copy Text (Ctrl+V)",
+                        "Copied text",
                         &combined.chars().take(60).collect::<String>(),
                     );
                     return Json(UploadResponse {
@@ -416,13 +416,13 @@ async fn api_upload(
             })
             .collect();
         let summary = if display_names.len() == 1 {
-            format!("Đã lưu \"{}\" vào Phone files", display_names[0])
+            format!("Saved {} -> Phone files", display_names[0])
         } else {
-            format!("Đã lưu {} tệp vào Phone files", display_names.len())
+            format!("Saved {} files -> Phone files", display_names.len())
         };
         notify::show_toast(
             state.config.show_notifications,
-            "TransFile — Nhận tệp thành công",
+            "Saved",
             &summary,
         );
         return Json(UploadResponse {
@@ -466,22 +466,19 @@ async fn api_upload(
     match clip_result {
         Ok(Ok(kind)) => {
             let summary = if kind == "bitmap" {
-                "Đã copy ảnh vào Clipboard — bấm Ctrl+V để dán hình".to_string()
+                "Copied image".to_string()
             } else if saved_paths.len() == 1 {
                 let name = saved_paths[0]
                     .file_name()
                     .and_then(|n| n.to_str())
                     .unwrap_or("file");
-                format!("Đã copy \"{name}\" vào Clipboard — bấm Ctrl+V để dán tệp")
+                format!("Copied {name}")
             } else {
-                format!(
-                    "Đã copy {} tệp vào Clipboard — bấm Ctrl+V để dán",
-                    saved_paths.len()
-                )
+                format!("Copied {} files", saved_paths.len())
             };
             notify::show_toast(
                 state.config.show_notifications,
-                "TransFile — Sẵn sàng dán (Ctrl+V)",
+                "Clipboard ready",
                 &summary,
             );
             Json(UploadResponse {
@@ -568,8 +565,8 @@ async fn pair_page(
     let qr_svg = QrCode::new(json.as_bytes())
         .map(|code| {
             code.render::<svg::Color>()
-                .min_dimensions(260, 260)
-                .dark_color(svg::Color("#0f172a"))
+                .min_dimensions(240, 240)
+                .dark_color(svg::Color("#000000"))
                 .light_color(svg::Color("#ffffff"))
                 .build()
         })
@@ -578,55 +575,50 @@ async fn pair_page(
     let primary_host = hosts.first().cloned().unwrap_or_else(|| "127.0.0.1".into());
     let hosts_html = hosts
         .iter()
-        .map(|ip| format!("<li><code>http://{ip}:{}</code></li>", state.config.port))
+        .map(|ip| format!("<code>{ip}:{}</code>", state.config.port))
         .collect::<Vec<_>>()
-        .join("\n");
+        .join(" ");
 
     let web_url = format!("http://{primary_host}:{}/?token={}", state.config.port, state.config.token);
 
     let html = format!(
-        r#"<!DOCTYPE html>
-<html lang="vi">
+        r##"<!DOCTYPE html>
+<html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>TransFile — Ghép nối OnePlus</title>
+<title>Pair</title>
 <style>
-  body {{ font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:#0f172a; color:#e2e8f0; margin:0; padding:24px; display:flex; justify-content:center; }}
-  .card {{ max-width:560px; width:100%; background:#1e293b; border-radius:16px; padding:24px; box-shadow:0 12px 32px rgba(0,0,0,.35); }}
-  h1 {{ margin:0 0 8px; font-size:22px; color:#38bdf8; }}
-  p {{ color:#cbd5e1; line-height:1.5; }}
-  .qr {{ background:#fff; padding:16px; border-radius:12px; display:inline-block; margin:12px 0; }}
-  .center {{ text-align:center; }}
-  code {{ background:#0f172a; padding:3px 7px; border-radius:6px; color:#7dd3fc; word-break:break-all; }}
-  ul {{ padding-left:20px; }}
-  .btn {{ display:inline-block; margin-top:12px; background:#0284c7; color:#fff; padding:10px 16px; border-radius:10px; text-decoration:none; font-weight:600; border:none; cursor:pointer; }}
-  .meta {{ font-size:13px; color:#94a3b8; margin-top:14px; }}
+  * {{ box-sizing: border-box; }}
+  body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:#000; color:#ededed; margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; }}
+  .wrap {{ max-width:360px; width:100%; display:flex; flex-direction:column; align-items:center; gap:20px; text-align:center; }}
+  .qr {{ background:#fff; padding:14px; border-radius:12px; display:inline-flex; }}
+  .meta {{ width:100%; display:flex; flex-direction:column; gap:10px; font-size:13px; color:#888; }}
+  code {{ background:#141414; color:#ededed; padding:6px 10px; border-radius:8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12px; word-break:break-all; display:inline-block; }}
+  .row {{ display:flex; gap:8px; width:100%; }}
+  .btn {{ flex:1; background:#fff; color:#000; padding:10px 14px; border-radius:8px; text-decoration:none; font-weight:600; font-size:13px; border:none; cursor:pointer; text-align:center; }}
+  .btn.sec {{ background:#161616; color:#ededed; }}
 </style>
 </head>
 <body>
-  <div class="card">
-    <h1>TransFile — Ghép nối điện thoại</h1>
-    <p>Mở app <b>TransFile</b> trên OnePlus và bấm <b>Quét mã QR ghép nối</b>:</p>
-    <div class="center">
-      <div class="qr">{qr_svg}</div>
+  <div class="wrap">
+    <svg width="28" height="28" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+      <rect width="48" height="48" rx="10" fill="#141414"/>
+      <path d="M24 11L15 20H21V30H27V20H33L24 11ZM14 34V37H34V34H14Z" fill="#FFFFFF"/>
+    </svg>
+    <div class="qr">{qr_svg}</div>
+    <div class="meta">
+      <div>{hosts_html}</div>
+      <div><code id="tok">{}</code></div>
+      <div><code>{}</code></div>
     </div>
-    <p><b>Thông tin thủ công:</b></p>
-    <ul>
-      <li>Tên máy: <code>{}</code></li>
-      <li>Port: <code>{}</code></li>
-      <li>Token: <code id="tok">{}</code> <button class="btn" style="padding:4px 10px;margin:0 0 0 6px;font-size:12px" onclick="navigator.clipboard.writeText(document.getElementById('tok').innerText)">Copy</button></li>
-    </ul>
-    <p><b>Địa chỉ IP đang lắng nghe:</b></p>
-    <ul>{hosts_html}</ul>
-    <p><b>Thư mục lưu mặc định:</b><br/><code>{}</code></p>
-    <a class="btn" href="{web_url}">Mở giao diện Web gửi thử</a>
-    <div class="meta">Trang /pair chỉ mở được từ máy Windows này (127.0.0.1) để bảo vệ Token.</div>
+    <div class="row">
+      <button class="btn sec" onclick="navigator.clipboard.writeText(document.getElementById('tok').innerText);this.innerText='Copied'">Copy token</button>
+      <a class="btn" href="{web_url}">Web UI</a>
+    </div>
   </div>
 </body>
-</html>"#,
-        state.hostname,
-        state.config.port,
+</html>"##,
         state.config.token,
         state.config.save_dir.display()
     );
@@ -644,60 +636,70 @@ async fn index_page(
         || is_authorized(&headers, q.token.as_deref(), &state.config.token);
 
     if !authorized {
-        return (
-            StatusCode::UNAUTHORIZED,
-            Html("<h3>TransFile: Thiếu token xác thực (?token=...)</h3>"),
-        )
-            .into_response();
+        return (StatusCode::UNAUTHORIZED, Html("Unauthorized")).into_response();
     }
 
     let token_js = serde_json::to_string(&state.config.token).unwrap_or_else(|_| "\"\"".into());
     let html = format!(
-        r#"<!DOCTYPE html>
-<html lang="vi">
+        r##"<!DOCTYPE html>
+<html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>TransFile → {}</title>
+<title>{}</title>
 <style>
-  body {{ font-family: system-ui, -apple-system, sans-serif; background:#0f172a; color:#f1f5f9; margin:0; padding:18px; }}
-  .wrap {{ max-width:520px; margin:0 auto; background:#1e293b; border-radius:16px; padding:20px; }}
-  h2 {{ margin:0 0 12px; color:#38bdf8; }}
-  .row {{ display:flex; gap:10px; margin:12px 0; }}
-  button, .file-btn {{ flex:1; padding:12px; border-radius:10px; border:none; font-weight:600; font-size:15px; cursor:pointer; }}
-  .primary {{ background:#0284c7; color:#fff; }}
-  .secondary {{ background:#334155; color:#fff; }}
-  textarea {{ width:100%; box-sizing:border-box; min-height:90px; border-radius:10px; border:1px solid #334155; background:#0f172a; color:#fff; padding:10px; font-size:14px; }}
-  input[type=file] {{ width:100%; margin:8px 0; color:#cbd5e1; }}
-  #status {{ margin-top:12px; padding:10px; border-radius:8px; background:#0f172a; font-size:14px; min-height:20px; }}
-  progress {{ width:100%; height:12px; margin-top:8px; display:none; }}
+  * {{ box-sizing: border-box; }}
+  body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:#000; color:#ededed; margin:0; padding:24px 18px; }}
+  .wrap {{ max-width:440px; margin:0 auto; display:flex; flex-direction:column; gap:14px; }}
+  .top {{ display:flex; align-items:center; justify-content:space-between; }}
+  .status {{ font-size:12px; color:#888; }}
+  .row {{ display:flex; gap:10px; }}
+  button, .picker {{ flex:1; padding:11px 14px; border-radius:8px; border:none; font-weight:600; font-size:14px; cursor:pointer; text-align:center; }}
+  .primary {{ background:#fff; color:#000; }}
+  .secondary {{ background:#161616; color:#ededed; }}
+  .picker {{ display:block; background:#141414; color:#a1a1aa; font-weight:500; }}
+  input[type=file] {{ display:none; }}
+  textarea {{ width:100%; min-height:88px; border-radius:8px; border:none; background:#141414; color:#ededed; padding:12px; font-size:14px; outline:none; resize:vertical; }}
+  progress {{ width:100%; height:4px; display:none; accent-color:#fff; }}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h2>TransFile → {}</h2>
-  <input id="files" type="file" multiple />
+  <div class="top">
+    <svg width="26" height="26" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+      <rect width="48" height="48" rx="10" fill="#141414"/>
+      <path d="M24 11L15 20H21V30H27V20H33L24 11ZM14 34V37H34V34H14Z" fill="#FFFFFF"/>
+    </svg>
+    <span class="status" id="status">Ready · {}</span>
+  </div>
+  <label class="picker" id="pickLabel">
+    Select files
+    <input id="files" type="file" multiple onchange="updateCount()" />
+  </label>
   <div class="row">
-    <button class="primary" onclick="sendFiles('clipboard')">Gửi vào Clipboard</button>
-    <button class="secondary" onclick="sendFiles('folder')">Lưu Phone files</button>
+    <button class="primary" onclick="sendFiles('clipboard')">Clipboard</button>
+    <button class="secondary" onclick="sendFiles('folder')">Phone files</button>
   </div>
   <progress id="prog" value="0" max="100"></progress>
-  <hr style="border-color:#334155;margin:16px 0" />
-  <textarea id="txt" placeholder="Nhập hoặc dán chữ / đường link để gửi vào PC..."></textarea>
+  <textarea id="txt" placeholder="Text or URL"></textarea>
   <div class="row">
-    <button class="primary" onclick="sendText('clipboard')">Copy Text vào PC</button>
-    <button class="secondary" onclick="sendText('folder')">Lưu thành .txt</button>
+    <button class="primary" onclick="sendText('clipboard')">Copy text</button>
+    <button class="secondary" onclick="sendText('folder')">Save .txt</button>
   </div>
-  <div id="status">Sẵn sàng.</div>
 </div>
 <script>
 const TOKEN = {token_js};
 const statusEl = document.getElementById('status');
 const prog = document.getElementById('prog');
 
+function updateCount() {{
+  const n = document.getElementById('files').files.length;
+  document.getElementById('pickLabel').childNodes[0].nodeValue = n ? (n + ' selected ') : 'Select files ';
+}}
+
 function sendFiles(target) {{
   const input = document.getElementById('files');
-  if (!input.files.length) {{ statusEl.textContent = 'Hãy chọn ít nhất 1 tệp.'; return; }}
+  if (!input.files.length) {{ statusEl.textContent = 'No files selected'; return; }}
   const fd = new FormData();
   for (const f of input.files) fd.append('file', f, f.name);
   const xhr = new XMLHttpRequest();
@@ -711,30 +713,30 @@ function sendFiles(target) {{
     prog.style.display = 'none';
     try {{
       const j = JSON.parse(xhr.responseText);
-      statusEl.textContent = j.ok ? j.message : ('Lỗi: ' + j.error);
+      statusEl.textContent = j.ok ? j.message : j.error;
     }} catch {{
       statusEl.textContent = 'HTTP ' + xhr.status;
     }}
   }};
-  xhr.onerror = () => {{ prog.style.display = 'none'; statusEl.textContent = 'Lỗi kết nối.'; }};
-  statusEl.textContent = 'Đang gửi...';
+  xhr.onerror = () => {{ prog.style.display = 'none'; statusEl.textContent = 'Connection error'; }};
+  statusEl.textContent = 'Sending...';
   xhr.send(fd);
 }}
 
 async function sendText(target) {{
   const text = document.getElementById('txt').value;
-  if (!text.trim()) {{ statusEl.textContent = 'Chưa có nội dung chữ.'; return; }}
+  if (!text.trim()) {{ statusEl.textContent = 'Empty text'; return; }}
   const r = await fetch('/api/text', {{
     method: 'POST',
     headers: {{ 'Content-Type': 'application/json', 'X-Auth-Token': TOKEN }},
     body: JSON.stringify({{ text, target }})
   }});
   const j = await r.json();
-  statusEl.textContent = j.ok ? j.message : ('Lỗi: ' + j.error);
+  statusEl.textContent = j.ok ? j.message : j.error;
 }}
 </script>
 </body>
-</html>"#,
+</html>"##,
         state.hostname, state.hostname
     );
 

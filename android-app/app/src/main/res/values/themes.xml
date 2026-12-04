@@ -1,11 +1,17 @@
 <resources>
-    <style name="Theme.TransFile" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">#0284C7</item>
-        <item name="colorOnPrimary">#FFFFFF</item>
-        <item name="colorSecondary">#0EA5E9</item>
+    <style name="Theme.TransFile" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#FFFFFF</item>
+        <item name="colorOnPrimary">#000000</item>
+        <item name="colorSecondary">#161616</item>
+        <item name="colorOnSecondary">#EDEDED</item>
+        <item name="colorSurface">#000000</item>
+        <item name="colorOnSurface">#EDEDED</item>
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:navigationBarColor">#000000</item>
     </style>
 
-    <style name="Theme.TransFile.Transparent" parent="Theme.Material3.DayNight.NoActionBar">
+    <style name="Theme.TransFile.Transparent" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowNoTitle">true</item>

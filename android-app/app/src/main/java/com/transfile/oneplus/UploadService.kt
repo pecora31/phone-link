@@ -39,7 +39,7 @@ class UploadService : Service() {
         val notifId = NOTIF_PROGRESS_BASE + (startId % 100)
         startForeground(
             notifId,
-            buildProgressNotif("Đang kết nối máy Windows...", 0, true)
+            buildProgressNotif("Connecting...", 0, true)
         )
 
         scope.launch {
@@ -53,15 +53,15 @@ class UploadService : Service() {
                             lastUpdate = now
                             val pct = if (total > 0) ((sent * 100) / total).toInt().coerceIn(0, 100) else 0
                             val msg = if (total > 0) {
-                                "Đang gửi ${uris.size} tệp ($pct%)"
+                                "Sending ${uris.size} · $pct%"
                             } else {
-                                "Đang gửi ${uris.size} tệp (${sent / 1024} KB)"
+                                "Sending ${uris.size} · ${sent / 1024} KB"
                             }
                             nm.notify(notifId, buildProgressNotif(msg, pct, total <= 0))
                         }
                     }
                 }
-                else -> UploadOutcome(false, "Không có dữ liệu để gửi")
+                else -> UploadOutcome(false, "Nothing to send")
             }
 
             showResultNotification(startId, outcome)
@@ -83,12 +83,12 @@ class UploadService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val ch = NotificationChannel(
                 CHANNEL_ID,
-                "Truyền tệp TransFile",
+                "Transfers",
                 NotificationManager.IMPORTANCE_LOW
             )
             val resultCh = NotificationChannel(
                 RESULT_CHANNEL_ID,
-                "Kết quả TransFile",
+                "Results",
                 NotificationManager.IMPORTANCE_DEFAULT
             )
             nm.createNotificationChannel(ch)
@@ -108,7 +108,7 @@ class UploadService : Service() {
     }
 
     private fun showResultNotification(startId: Int, outcome: UploadOutcome) {
-        val title = if (outcome.ok) "TransFile — Hoàn tất" else "TransFile — Thất bại"
+        val title = if (outcome.ok) "Sent" else "Failed"
         val notif = NotificationCompat.Builder(this, RESULT_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_app_icon)
             .setContentTitle(title)

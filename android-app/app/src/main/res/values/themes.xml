@@ -1,0 +1,14 @@
+<resources>
+    <style name="Theme.TransFile" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#0284C7</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#0EA5E9</item>
+    </style>
+
+    <style name="Theme.TransFile.Transparent" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+</resources>

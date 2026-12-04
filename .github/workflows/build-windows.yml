@@ -1,0 +1,35 @@
+name: Build & Test Windows Receiver (Rust)
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'windows-receiver/**'
+      - '.github/workflows/build-windows.yml'
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run tests
+        working-directory: windows-receiver
+        run: cargo test --locked
+
+      - name: Build release binary
+        working-directory: windows-receiver
+        run: cargo build --release
+
+      - name: Upload transfile-receiver.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: TransFile-Windows-EXE
+          path: windows-receiver/target/release/transfile-receiver.exe
+          retention-days: 30

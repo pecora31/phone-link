@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">TransFile</string>
+    <string name="share_to_clipboard">PC Clipboard (Ctrl+V)</string>
+    <string name="share_to_folder">PC Phone files</string>
+</resources>

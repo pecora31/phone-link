@@ -99,7 +99,8 @@ class SelectedMediaAdapter(
         b.txtSize.text = formatSize(item.sizeBytes)
         b.txtSize.visibility = if (item.sizeBytes >= 0) View.VISIBLE else View.GONE
         b.btnRemove.setOnClickListener {
-            val pos = itemVH.bindingAdapterPosition
+            @Suppress("DEPRECATION")
+            val pos = itemVH.adapterPosition
             if (pos != RecyclerView.NO_POSITION && pos < items.size) {
                 onRemove(pos)
             }

@@ -1,7 +1,9 @@
 use crate::clipboard;
 use crate::config::{AppConfig, ImageClipboardMode};
-use crate::server::collect_candidate_ips;
+use crate::server::{collect_candidate_ips, OutboxItem};
 use crate::updater::{self, UpdateOutcome};
+use rand::{distributions::Alphanumeric, Rng};
+use std::path::PathBuf;
 use eframe::egui::{
     self, Align, Color32, ColorImage, Layout, RichText, Rounding, Sense, Stroke, TextureHandle,
     TextureOptions, Vec2,
@@ -141,6 +143,7 @@ pub fn run_gui(
     hostname: String,
     image_as_bitmap: Arc<AtomicBool>,
     last_activity: Arc<Mutex<String>>,
+    outbox: Arc<Mutex<Vec<OutboxItem>>>,
     start_hidden: bool,
 ) -> anyhow::Result<()> {
     let icon_rgba = create_monochrome_badge_rgba(32);
@@ -213,7 +216,7 @@ pub fn run_gui(
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([360.0, 500.0])
+            .with_inner_size([360.0, 540.0])
             .with_resizable(false)
             .with_visible(!start_hidden)
             .with_icon(viewport_icon),
@@ -264,6 +267,7 @@ pub fn run_gui(
                 hosts,
                 image_as_bitmap,
                 last_activity,
+                outbox,
                 hwnd_holder: hwnd_setup,
                 cmd_tx,
                 cmd_rx,
@@ -304,6 +308,7 @@ struct TransFileGui {
     hosts: Vec<String>,
     image_as_bitmap: Arc<AtomicBool>,
     last_activity: Arc<Mutex<String>>,
+    outbox: Arc<Mutex<Vec<OutboxItem>>>,
     hwnd_holder: Arc<AtomicIsize>,
     cmd_tx: Sender<AppCommand>,
     cmd_rx: Receiver<AppCommand>,
@@ -383,6 +388,16 @@ impl eframe::App for TransFileGui {
                 }
             } else {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            }
+        }
+
+        // Accept files dropped directly onto the window
+        let dropped = ctx.input(|i| i.raw.dropped_files.clone());
+        if !dropped.is_empty() {
+            let paths: Vec<PathBuf> = dropped.into_iter().filter_map(|f| f.path).collect();
+            let added = queue_files_to_outbox(&self.outbox, &paths);
+            if added > 0 {
+                self.status_override = Some(format!("Queued {added} for phone"));
             }
         }
 
@@ -487,10 +502,21 @@ impl eframe::App for TransFileGui {
 
                 ui.add_space(10.0);
 
-                // Primary action row: Phone files + Web UI
+                // Primary action: Send to phone (or + Clear when outbox has items)
+                let outbox_count = self.outbox.lock().map(|g| g.len()).unwrap_or(0);
                 ui.horizontal(|ui| {
-                    let folder_btn = egui::Button::new(
-                        RichText::new("Phone files")
+                    let send_w = if outbox_count > 0 {
+                        ui.available_width() - 78.0
+                    } else {
+                        ui.available_width()
+                    };
+                    let send_label = if outbox_count > 0 {
+                        format!("Send to phone ({outbox_count})")
+                    } else {
+                        "Send to phone".to_string()
+                    };
+                    let send_btn = egui::Button::new(
+                        RichText::new(send_label)
                             .size(13.5)
                             .strong()
                             .color(Color32::BLACK),
@@ -498,7 +524,50 @@ impl eframe::App for TransFileGui {
                     .fill(Color32::WHITE)
                     .rounding(Rounding::same(9.0))
                     .stroke(Stroke::NONE)
-                    .min_size(Vec2::new(half, 40.0));
+                    .min_size(Vec2::new(send_w, 40.0));
+                    if ui.add(send_btn).clicked() {
+                        let outbox_ref = Arc::clone(&self.outbox);
+                        let ctx_clone = ctx.clone();
+                        std::thread::spawn(move || {
+                            if let Some(paths) = rfd::FileDialog::new().pick_files() {
+                                queue_files_to_outbox(&outbox_ref, &paths);
+                                ctx_clone.request_repaint();
+                            }
+                        });
+                    }
+
+                    if outbox_count > 0 {
+                        ui.add_space(8.0);
+                        let clear_btn = egui::Button::new(
+                            RichText::new("Clear")
+                                .size(13.0)
+                                .color(Color32::from_rgb(161, 161, 170)),
+                        )
+                        .fill(Color32::from_rgb(22, 22, 22))
+                        .rounding(Rounding::same(9.0))
+                        .stroke(Stroke::NONE)
+                        .min_size(Vec2::new(70.0, 40.0));
+                        if ui.add(clear_btn).clicked() {
+                            if let Ok(mut g) = self.outbox.lock() {
+                                g.clear();
+                            }
+                        }
+                    }
+                });
+
+                ui.add_space(8.0);
+
+                // Secondary row: Phone files + Web UI
+                ui.horizontal(|ui| {
+                    let folder_btn = egui::Button::new(
+                        RichText::new("Phone files")
+                            .size(13.5)
+                            .color(Color32::from_rgb(237, 237, 237)),
+                    )
+                    .fill(Color32::from_rgb(22, 22, 22))
+                    .rounding(Rounding::same(9.0))
+                    .stroke(Stroke::NONE)
+                    .min_size(Vec2::new(half, 38.0));
                     if ui.add(folder_btn).clicked() {
                         let _ = self.config.ensure_dirs();
                         let _ = open::that(&self.config.save_dir);
@@ -514,7 +583,7 @@ impl eframe::App for TransFileGui {
                     .fill(Color32::from_rgb(22, 22, 22))
                     .rounding(Rounding::same(9.0))
                     .stroke(Stroke::NONE)
-                    .min_size(Vec2::new(half, 40.0));
+                    .min_size(Vec2::new(half, 38.0));
                     if ui.add(web_btn).clicked() {
                         let _ = open::that(format!("http://127.0.0.1:{}/", self.config.port));
                     }
@@ -562,4 +631,37 @@ impl eframe::App for TransFileGui {
                 );
             });
     }
+}
+
+fn queue_files_to_outbox(outbox: &Arc<Mutex<Vec<OutboxItem>>>, paths: &[PathBuf]) -> usize {
+    let mut added = 0usize;
+    let Ok(mut guard) = outbox.lock() else {
+        return 0;
+    };
+    for p in paths {
+        if !p.is_file() {
+            continue;
+        }
+        let name = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("file")
+            .to_string();
+        let size = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+        let id: String = rand::thread_rng()
+            .sample_iter(&Alphanumeric)
+            .take(12)
+            .map(char::from)
+            .collect();
+        guard.push(OutboxItem {
+            id,
+            name,
+            size,
+            is_text: false,
+            text: None,
+            path: Some(p.clone()),
+        });
+        added += 1;
+    }
+    added
 }

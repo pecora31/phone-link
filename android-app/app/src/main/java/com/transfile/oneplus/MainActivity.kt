@@ -22,7 +22,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -34,6 +37,8 @@ class MainActivity : AppCompatActivity() {
     private var fileTarget: String = "clipboard"
     private var textTarget: String = "clipboard"
     private val pickedItems = mutableListOf<PickedItem>()
+    private var outboxItems: List<OutboxItem> = emptyList()
+    private var pollJob: Job? = null
     private lateinit var adapter: SelectedMediaAdapter
 
     private val filePickerLauncher = registerForActivityResult(
@@ -100,6 +105,7 @@ class MainActivity : AppCompatActivity() {
         })
 
         binding.btnSendText.setOnClickListener { sendText() }
+        binding.btnDownloadPc.setOnClickListener { downloadFromPc() }
 
         observeUploadProgress()
         renderPickedState()
@@ -110,6 +116,13 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         syncStatus()
+        startOutboxPolling()
+    }
+
+    override fun onPause() {
+        pollJob?.cancel()
+        pollJob = null
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -227,6 +240,73 @@ class MainActivity : AppCompatActivity() {
             Prefs.getPcName(this)
         } else {
             "Not connected"
+        }
+    }
+
+    private fun startOutboxPolling() {
+        pollJob?.cancel()
+        if (!Prefs.isConfigured(this)) {
+            binding.fromPcBanner.visibility = View.GONE
+            return
+        }
+        pollJob = scope.launch {
+            while (isActive) {
+                val items = withContext(Dispatchers.IO) {
+                    TransFileClient.fetchOutbox(this@MainActivity)
+                }
+                outboxItems = items
+                if (items.isEmpty()) {
+                    binding.fromPcBanner.visibility = View.GONE
+                } else {
+                    binding.fromPcBanner.visibility = View.VISIBLE
+                    binding.txtFromPc.text = if (items.size == 1) {
+                        "From PC · ${items[0].name}"
+                    } else {
+                        "From PC · ${items.size} files"
+                    }
+                }
+                delay(2500)
+            }
+        }
+    }
+
+    private fun downloadFromPc() {
+        val items = outboxItems
+        if (items.isEmpty()) return
+        binding.btnDownloadPc.isEnabled = false
+        binding.progressWrap.visibility = View.VISIBLE
+
+        scope.launch {
+            var okCount = 0
+            for ((idx, item) in items.withIndex()) {
+                binding.txtProgLabel.text = "Downloading ${idx + 1}/${items.size}..."
+                binding.txtProgPct.text = "0%"
+                binding.progressBar.progress = 0
+
+                val ok = withContext(Dispatchers.IO) {
+                    TransFileClient.downloadOutboxItem(this@MainActivity, item) { dl, total ->
+                        val pct = if (total > 0) ((dl * 100) / total).toInt().coerceIn(0, 100) else 0
+                        runOnUiThread {
+                            binding.txtProgPct.text = "$pct%"
+                            binding.progressBar.progress = pct
+                        }
+                    }
+                }
+                if (ok) okCount++
+            }
+            binding.btnDownloadPc.isEnabled = true
+            binding.txtProgLabel.text = "Downloaded $okCount/${items.size}"
+            binding.txtProgPct.text = "100%"
+            binding.progressBar.progress = 100
+            Toast.makeText(
+                this@MainActivity,
+                "Saved $okCount/${items.size} to TransFile",
+                Toast.LENGTH_SHORT
+            ).show()
+            outboxItems = withContext(Dispatchers.IO) { TransFileClient.fetchOutbox(this@MainActivity) }
+            if (outboxItems.isEmpty()) {
+                binding.fromPcBanner.visibility = View.GONE
+            }
         }
     }
 

@@ -11,7 +11,7 @@ mod tray_menu;
 mod updater;
 
 use crate::config::{AppConfig, ImageClipboardMode};
-use crate::server::{build_router, collect_candidate_ips, AppState};
+use crate::server::{build_router, collect_candidate_ips, AppState, OutboxItem};
 use std::net::SocketAddr;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -48,11 +48,13 @@ fn main() -> anyhow::Result<()> {
         config.image_clipboard_mode == ImageClipboardMode::Bitmap,
     ));
     let last_activity = Arc::new(Mutex::new(String::new()));
+    let outbox: Arc<Mutex<Vec<OutboxItem>>> = Arc::new(Mutex::new(Vec::new()));
 
     let bg_config = Arc::clone(&config);
     let bg_hostname = hostname.clone();
     let bg_bitmap = Arc::clone(&image_as_bitmap);
     let bg_activity = Arc::clone(&last_activity);
+    let bg_outbox = Arc::clone(&outbox);
     let server_handle = std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -71,6 +73,7 @@ fn main() -> anyhow::Result<()> {
                 hostname: bg_hostname,
                 image_as_bitmap: bg_bitmap,
                 last_activity: bg_activity,
+                outbox: bg_outbox,
             };
             let app = build_router(state);
             let addr = SocketAddr::from(([0, 0, 0, 0], http_port));
@@ -107,6 +110,7 @@ fn main() -> anyhow::Result<()> {
         hostname,
         image_as_bitmap,
         last_activity,
+        outbox,
         start_hidden,
     )
 }

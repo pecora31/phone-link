@@ -1,8 +1,13 @@
 package com.transfile.oneplus
 
+import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
@@ -11,7 +16,10 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okio.BufferedSink
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -27,6 +35,14 @@ data class DiscoveredHost(
 data class UploadOutcome(
     val ok: Boolean,
     val message: String
+)
+
+data class OutboxItem(
+    val id: String,
+    val name: String,
+    val size: Long,
+    val isText: Boolean,
+    val text: String?
 )
 
 object TransFileClient {
@@ -201,6 +217,141 @@ object TransFileClient {
         } catch (e: Exception) {
             UploadOutcome(false, e.localizedMessage ?: "Transfer failed")
         }
+    }
+
+    fun fetchOutbox(ctx: Context): List<OutboxItem> {
+        val host = resolveReachableHost(ctx) ?: return emptyList()
+        val port = Prefs.getPort(ctx)
+        val token = Prefs.getToken(ctx)
+        val req = Request.Builder()
+            .url("http://$host:$port/api/outbox")
+            .header("X-Auth-Token", token)
+            .get()
+            .build()
+
+        return try {
+            pingClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                val arr = JSONArray(resp.body?.string().orEmpty())
+                val out = mutableListOf<OutboxItem>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    out.add(
+                        OutboxItem(
+                            id = o.getString("id"),
+                            name = o.optString("name", "file"),
+                            size = o.optLong("size", 0L),
+                            isText = o.optBoolean("is_text", false),
+                            text = if (o.isNull("text")) null else o.optString("text")
+                        )
+                    )
+                }
+                out
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun downloadOutboxItem(
+        ctx: Context,
+        item: OutboxItem,
+        onProgress: (downloaded: Long, total: Long) -> Unit
+    ): Boolean {
+        val host = resolveReachableHost(ctx) ?: return false
+        val port = Prefs.getPort(ctx)
+        val token = Prefs.getToken(ctx)
+
+        val req = Request.Builder()
+            .url("http://$host:$port/api/outbox/${item.id}")
+            .header("X-Auth-Token", token)
+            .get()
+            .build()
+
+        val saved = try {
+            uploadClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return false
+                val body = resp.body ?: return false
+                val total = body.contentLength().let { if (it > 0) it else item.size }
+                val ext = item.name.substringAfterLast('.', "").lowercase()
+                val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+                    ?: "application/octet-stream"
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val (collection, relPath) = when {
+                        mime.startsWith("image/") ->
+                            MediaStore.Images.Media.EXTERNAL_CONTENT_URI to "${Environment.DIRECTORY_PICTURES}/TransFile"
+                        mime.startsWith("video/") ->
+                            MediaStore.Video.Media.EXTERNAL_CONTENT_URI to "${Environment.DIRECTORY_MOVIES}/TransFile"
+                        else ->
+                            MediaStore.Downloads.EXTERNAL_CONTENT_URI to "${Environment.DIRECTORY_DOWNLOADS}/TransFile"
+                    }
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, item.name)
+                        put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                        put(MediaStore.MediaColumns.IS_PENDING, 1)
+                    }
+                    val resolver = ctx.contentResolver
+                    val uri = resolver.insert(collection, values) ?: return false
+                    try {
+                        resolver.openOutputStream(uri)?.use { out ->
+                            body.byteStream().use { input ->
+                                val buf = ByteArray(64 * 1024)
+                                var copied = 0L
+                                while (true) {
+                                    val n = input.read(buf)
+                                    if (n == -1) break
+                                    out.write(buf, 0, n)
+                                    copied += n
+                                    onProgress(copied, total)
+                                }
+                            }
+                        } ?: return false
+                        values.clear()
+                        values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                        resolver.update(uri, values, null, null)
+                        true
+                    } catch (_: Exception) {
+                        resolver.delete(uri, null, null)
+                        false
+                    }
+                } else {
+                    @Suppress("DEPRECATION")
+                    val dir = File(
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                        "TransFile"
+                    ).apply { mkdirs() }
+                    val outFile = File(dir, item.name)
+                    FileOutputStream(outFile).use { out ->
+                        body.byteStream().use { input ->
+                            val buf = ByteArray(64 * 1024)
+                            var copied = 0L
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n == -1) break
+                                out.write(buf, 0, n)
+                                copied += n
+                                onProgress(copied, total)
+                            }
+                        }
+                    }
+                    true
+                }
+            }
+        } catch (_: Exception) {
+            false
+        }
+
+        if (saved) {
+            val delReq = Request.Builder()
+                .url("http://$host:$port/api/outbox/${item.id}")
+                .header("X-Auth-Token", token)
+                .delete()
+                .build()
+            runCatching { pingClient.newCall(delReq).execute().close() }
+        }
+        return saved
     }
 
     private data class UriMeta(

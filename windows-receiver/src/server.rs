@@ -3,8 +3,9 @@ use crate::config::{AppConfig, ImageClipboardMode};
 use crate::notify;
 use crate::storage;
 use axum::{
-    extract::{ConnectInfo, DefaultBodyLimit, Multipart, Query, State},
-    http::{HeaderMap, StatusCode},
+    body::Body,
+    extract::{ConnectInfo, DefaultBodyLimit, Multipart, Path as AxumPath, Query, State},
+    http::{header, HeaderMap, StatusCode},
     response::{Html, IntoResponse, Response},
     routing::{get, post},
     Json, Router,
@@ -18,7 +19,19 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncWriteExt, BufWriter};
+use tokio_util::io::ReaderStream;
 use tracing::{error, info, warn};
+
+#[derive(Clone, Serialize)]
+pub struct OutboxItem {
+    pub id: String,
+    pub name: String,
+    pub size: u64,
+    pub is_text: bool,
+    pub text: Option<String>,
+    #[serde(skip_serializing)]
+    pub path: Option<PathBuf>,
+}
 
 #[derive(Clone)]
 pub struct AppState {
@@ -26,6 +39,7 @@ pub struct AppState {
     pub hostname: String,
     pub image_as_bitmap: Arc<AtomicBool>,
     pub last_activity: Arc<Mutex<String>>,
+    pub outbox: Arc<Mutex<Vec<OutboxItem>>>,
 }
 
 impl AppState {
@@ -103,8 +117,85 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/info", get(api_info))
         .route("/api/upload", post(api_upload))
         .route("/api/text", post(api_text))
+        .route("/api/outbox", get(api_outbox))
+        .route("/api/outbox/:id", get(api_outbox_download).delete(api_outbox_delete))
         .layer(DefaultBodyLimit::disable())
         .with_state(state)
+}
+
+async fn api_outbox(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+) -> Response {
+    if !is_authorized(&headers, q.token.as_deref(), &state.config.token) {
+        return json_error(StatusCode::UNAUTHORIZED, "Invalid or missing token");
+    }
+    let items = state
+        .outbox
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    Json(items).into_response()
+}
+
+async fn api_outbox_download(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+) -> Response {
+    if !is_authorized(&headers, q.token.as_deref(), &state.config.token) {
+        return json_error(StatusCode::UNAUTHORIZED, "Invalid or missing token");
+    }
+    let found = state
+        .outbox
+        .lock()
+        .ok()
+        .and_then(|g| g.iter().find(|item| item.id == id).cloned());
+
+    let Some(item) = found else {
+        return json_error(StatusCode::NOT_FOUND, "Item not found");
+    };
+    let Some(path) = item.path else {
+        return json_error(StatusCode::BAD_REQUEST, "Not a file item");
+    };
+
+    let file = match tokio::fs::File::open(&path).await {
+        Ok(f) => f,
+        Err(e) => {
+            return json_error(StatusCode::NOT_FOUND, format!("File open error: {e}"));
+        }
+    };
+    let size = file.metadata().await.map(|m| m.len()).unwrap_or(item.size);
+    let stream = ReaderStream::new(file);
+    let body = Body::from_stream(stream);
+
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .header(header::CONTENT_LENGTH, size.to_string())
+        .header(
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{}\"", item.name.replace('"', "_")),
+        )
+        .body(body)
+        .unwrap_or_else(|_| json_error(StatusCode::INTERNAL_SERVER_ERROR, "Response build error"))
+}
+
+async fn api_outbox_delete(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+) -> Response {
+    if !is_authorized(&headers, q.token.as_deref(), &state.config.token) {
+        return json_error(StatusCode::UNAUTHORIZED, "Invalid or missing token");
+    }
+    if let Ok(mut guard) = state.outbox.lock() {
+        guard.retain(|item| item.id != id);
+    }
+    Json(serde_json::json!({ "ok": true })).into_response()
 }
 
 fn is_authorized(headers: &HeaderMap, query_token: Option<&str>, expected: &str) -> bool {

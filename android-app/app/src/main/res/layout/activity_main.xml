@@ -54,6 +54,52 @@
                 android:src="@drawable/ic_settings" />
         </LinearLayout>
 
+        <!-- PC -> Phone Inbox Banner -->
+        <LinearLayout
+            android:id="@+id/fromPcBanner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/bg_segment"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="14dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="8dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/txtFromPc"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="10dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="From PC"
+                android:textColor="#EDEDED"
+                android:textSize="13sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDownloadPc"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:stateListAnimator="@null"
+                android:text="Download"
+                android:textAllCaps="false"
+                android:textColor="#000000"
+                android:textSize="12.5sp"
+                app:backgroundTint="#FFFFFF"
+                app:cornerRadius="8dp"
+                app:strokeWidth="0dp" />
+        </LinearLayout>
+
         <!-- Section 1: Media & Files -->
         <LinearLayout
             android:layout_width="match_parent"

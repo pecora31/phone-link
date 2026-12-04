@@ -11,14 +11,24 @@ if (-not (Test-Path $exePath)) {
     Pop-Location
 }
 
-$startupDir = [Environment]::GetFolderPath("Startup")
-$shortcutPath = Join-Path $startupDir "TransFile Receiver.lnk"
-
 $wsh = New-Object -ComObject WScript.Shell
-$sc = $wsh.CreateShortcut($shortcutPath)
-$sc.TargetPath = $exePath
-$sc.WorkingDirectory = Split-Path -Parent $exePath
-$sc.Description = "TransFile Windows Receiver"
-$sc.Save()
 
-Write-Host "Installed startup shortcut at: $shortcutPath"
+$startupDir = [Environment]::GetFolderPath("Startup")
+$startupShortcut = Join-Path $startupDir "TransFile.lnk"
+$sc1 = $wsh.CreateShortcut($startupShortcut)
+$sc1.TargetPath = $exePath
+$sc1.Arguments = "--minimized"
+$sc1.WorkingDirectory = Split-Path -Parent $exePath
+$sc1.Description = "TransFile Receiver"
+$sc1.Save()
+
+$desktopDir = [Environment]::GetFolderPath("Desktop")
+$desktopShortcut = Join-Path $desktopDir "TransFile.lnk"
+$sc2 = $wsh.CreateShortcut($desktopShortcut)
+$sc2.TargetPath = $exePath
+$sc2.WorkingDirectory = Split-Path -Parent $exePath
+$sc2.Description = "TransFile"
+$sc2.Save()
+
+Write-Host "Startup shortcut: $startupShortcut"
+Write-Host "Desktop shortcut: $desktopShortcut"

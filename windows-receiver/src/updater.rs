@@ -6,7 +6,7 @@ use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::Command;
-use tracing::{error, info, warn};
+use tracing::info;
 
 const RELEASES_API: &str = "https://api.github.com/repos/pecora31/phone-link/releases/latest";
 const RELEASES_PAGE: &str = "https://github.com/pecora31/phone-link/releases";
@@ -28,7 +28,7 @@ struct GithubAsset {
 
 pub enum UpdateOutcome {
     UpToDate(String),
-    Restarting(String),
+    Restarting,
     OpenedBrowser(String),
 }
 
@@ -117,7 +117,7 @@ pub fn check_and_apply(cfg: &AppConfig) -> Result<UpdateOutcome> {
         .spawn()
         .context("Failed to launch updated executable")?;
 
-    Ok(UpdateOutcome::Restarting(release.tag_name))
+    Ok(UpdateOutcome::Restarting)
 }
 
 fn download_asset(
@@ -144,26 +144,6 @@ fn download_asset(
     std::io::copy(&mut resp, &mut file)?;
     file.flush()?;
     Ok(())
-}
-
-pub fn check_in_background(cfg: AppConfig, on_restart: impl FnOnce() + Send + 'static) {
-    std::thread::spawn(move || match check_and_apply(&cfg) {
-        Ok(UpdateOutcome::UpToDate(ver)) => {
-            notify::show_toast(cfg.show_notifications, "Up to date", &ver);
-        }
-        Ok(UpdateOutcome::OpenedBrowser(msg)) => {
-            warn!("Update check fell back to browser: {msg}");
-            notify::show_toast(cfg.show_notifications, "GitHub", &msg);
-        }
-        Ok(UpdateOutcome::Restarting(ver)) => {
-            notify::show_toast(cfg.show_notifications, "Updated", &ver);
-            on_restart();
-        }
-        Err(e) => {
-            error!("Update check failed: {e}");
-            notify::show_toast(cfg.show_notifications, "Update failed", &e.to_string());
-        }
-    });
 }
 
 #[cfg(test)]

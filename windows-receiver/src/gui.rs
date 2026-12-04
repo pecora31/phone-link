@@ -1,0 +1,534 @@
+use crate::clipboard;
+use crate::config::{AppConfig, ImageClipboardMode};
+use crate::server::collect_candidate_ips;
+use crate::updater::{self, UpdateOutcome};
+use eframe::egui::{
+    self, Align, Color32, ColorImage, Layout, RichText, Rounding, Sense, Stroke, TextureHandle,
+    TextureOptions, Vec2,
+};
+use qrcode::{Color as QrColor, QrCode};
+use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+
+#[derive(Serialize)]
+struct PairPayload {
+    v: u8,
+    name: String,
+    hosts: Vec<String>,
+    port: u16,
+    token: String,
+}
+
+enum AppCommand {
+    ShowWindow,
+    OpenFolder,
+    CheckUpdate,
+    UpdateFinished(String),
+    Quit,
+}
+
+pub fn create_monochrome_badge_rgba(size: usize) -> Vec<u8> {
+    let mut rgba = vec![0u8; size * size * 4];
+    let scale = size as f32 / 48.0;
+    for y in 0..size {
+        for x in 0..size {
+            let idx = (y * size + x) * 4;
+            let fx = x as f32 / scale;
+            let fy = y as f32 / scale;
+
+            let dx = (fx - 23.5).abs();
+            let dy = (fy - 23.5).abs();
+            let in_box = dx <= 22.0
+                && dy <= 22.0
+                && (dx <= 14.0 || dy <= 14.0 || (dx - 14.0).hypot(dy - 14.0) <= 8.0);
+            if !in_box {
+                continue;
+            }
+
+            // Upward arrow + underline bar matching SVG motif
+            let arrow_head = fy >= 10.0
+                && fy <= 21.0
+                && (fx - 24.0).abs() <= (fy - 10.0) * 0.92;
+            let stem = (fx - 24.0).abs() <= 3.0 && fy >= 18.0 && fy <= 31.0;
+            let base_bar = fy >= 34.0 && fy <= 37.5 && (fx - 24.0).abs() <= 10.0;
+
+            if arrow_head || stem || base_bar {
+                rgba[idx] = 255;
+                rgba[idx + 1] = 255;
+                rgba[idx + 2] = 255;
+                rgba[idx + 3] = 255;
+            } else {
+                rgba[idx] = 16;
+                rgba[idx + 1] = 16;
+                rgba[idx + 2] = 16;
+                rgba[idx + 3] = 255;
+            }
+        }
+    }
+    rgba
+}
+
+fn build_qr_image(payload: &str) -> ColorImage {
+    let Ok(code) = QrCode::new(payload.as_bytes()) else {
+        return ColorImage::new([64, 64], Color32::WHITE);
+    };
+    let width = code.width();
+    let quiet = 3usize;
+    let scale = 6usize;
+    let total = (width + quiet * 2) * scale;
+    let mut pixels = vec![Color32::WHITE; total * total];
+
+    for y in 0..width {
+        for x in 0..width {
+            if code[(x, y)] == QrColor::Dark {
+                let px0 = (x + quiet) * scale;
+                let py0 = (y + quiet) * scale;
+                for dy in 0..scale {
+                    for dx in 0..scale {
+                        pixels[(py0 + dy) * total + (px0 + dx)] = Color32::BLACK;
+                    }
+                }
+            }
+        }
+    }
+    ColorImage {
+        size: [total, total],
+        pixels,
+    }
+}
+
+pub fn run_gui(
+    config: Arc<AppConfig>,
+    hostname: String,
+    image_as_bitmap: Arc<AtomicBool>,
+    last_activity: Arc<Mutex<String>>,
+    start_hidden: bool,
+) -> anyhow::Result<()> {
+    let icon_rgba = create_monochrome_badge_rgba(32);
+    let tray_icon_img = Icon::from_rgba(icon_rgba.clone(), 32, 32)?;
+    let viewport_icon = egui::IconData {
+        rgba: icon_rgba,
+        width: 32,
+        height: 32,
+    };
+
+    let menu = Menu::new();
+    let open_item = MenuItem::new("Open", true, None);
+    let folder_item = MenuItem::new("Phone files", true, None);
+    let update_item = MenuItem::new("Check update", true, None);
+    let quit_item = MenuItem::new("Quit", true, None);
+
+    let id_open = open_item.id().clone();
+    let id_folder = folder_item.id().clone();
+    let id_update = update_item.id().clone();
+    let id_quit = quit_item.id().clone();
+
+    menu.append(&open_item)?;
+    menu.append(&folder_item)?;
+    menu.append(&update_item)?;
+    menu.append(&PredefinedMenuItem::separator())?;
+    menu.append(&quit_item)?;
+
+    let tray = TrayIconBuilder::new()
+        .with_menu(Box::new(menu))
+        .with_tooltip(format!("TransFile · :{}", config.port))
+        .with_icon(tray_icon_img)
+        .build()?;
+
+    let (cmd_tx, cmd_rx) = mpsc::channel::<AppCommand>();
+    let egui_ctx_holder: Arc<Mutex<Option<egui::Context>>> = Arc::new(Mutex::new(None));
+
+    // Forward tray menu events
+    {
+        let tx = cmd_tx.clone();
+        let ctx_ref = Arc::clone(&egui_ctx_holder);
+        MenuEvent::set_event_handler(Some(move |ev: MenuEvent| {
+            let cmd = if ev.id == id_open {
+                Some(AppCommand::ShowWindow)
+            } else if ev.id == id_folder {
+                Some(AppCommand::OpenFolder)
+            } else if ev.id == id_update {
+                Some(AppCommand::CheckUpdate)
+            } else if ev.id == id_quit {
+                Some(AppCommand::Quit)
+            } else {
+                None
+            };
+            if let Some(c) = cmd {
+                let is_show = matches!(c, AppCommand::ShowWindow);
+                let _ = tx.send(c);
+                if let Ok(guard) = ctx_ref.lock() {
+                    if let Some(ctx) = guard.as_ref() {
+                        if is_show {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                        }
+                        ctx.request_repaint();
+                    }
+                }
+            }
+        }));
+    }
+
+    // Forward tray left-click -> open window
+    {
+        let tx = cmd_tx.clone();
+        let ctx_ref = Arc::clone(&egui_ctx_holder);
+        TrayIconEvent::set_event_handler(Some(move |ev: TrayIconEvent| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = ev
+            {
+                let _ = tx.send(AppCommand::ShowWindow);
+                if let Ok(guard) = ctx_ref.lock() {
+                    if let Some(ctx) = guard.as_ref() {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                        ctx.request_repaint();
+                    }
+                }
+            }
+        }));
+    }
+
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([360.0, 500.0])
+            .with_resizable(false)
+            .with_visible(!start_hidden)
+            .with_icon(viewport_icon),
+        ..Default::default()
+    };
+
+    eframe::run_native(
+        "TransFile",
+        options,
+        Box::new(move |cc| {
+            apply_vercel_style(&cc.egui_ctx);
+            if let Ok(mut guard) = egui_ctx_holder.lock() {
+                *guard = Some(cc.egui_ctx.clone());
+            }
+
+            let hosts = collect_candidate_ips();
+            let payload = PairPayload {
+                v: 1,
+                name: hostname.clone(),
+                hosts: hosts.clone(),
+                port: config.port,
+                token: config.token.clone(),
+            };
+            let qr_json = serde_json::to_string(&payload).unwrap_or_default();
+            let qr_tex = cc.egui_ctx.load_texture(
+                "pair_qr",
+                build_qr_image(&qr_json),
+                TextureOptions::NEAREST,
+            );
+            let logo_rgba = create_monochrome_badge_rgba(48);
+            let logo_tex = cc.egui_ctx.load_texture(
+                "logo_mono",
+                ColorImage::from_rgba_unmultiplied([48, 48], &logo_rgba),
+                TextureOptions::LINEAR,
+            );
+
+            Ok(Box::new(TransFileGui {
+                _tray: tray,
+                config,
+                hosts,
+                image_as_bitmap,
+                last_activity,
+                cmd_tx,
+                cmd_rx,
+                qr_tex,
+                logo_tex,
+                checking_update: false,
+                status_override: None,
+                allow_exit: false,
+            }))
+        }),
+    )
+    .map_err(|e| anyhow::anyhow!("GUI error: {e}"))
+}
+
+fn apply_vercel_style(ctx: &egui::Context) {
+    let mut visuals = egui::Visuals::dark();
+    visuals.panel_fill = Color32::BLACK;
+    visuals.window_fill = Color32::BLACK;
+    visuals.extreme_bg_color = Color32::from_rgb(20, 20, 20);
+    visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(20, 20, 20);
+    visuals.widgets.noninteractive.bg_stroke = Stroke::NONE;
+    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(136, 136, 136));
+    visuals.widgets.inactive.bg_fill = Color32::from_rgb(22, 22, 22);
+    visuals.widgets.inactive.bg_stroke = Stroke::NONE;
+    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(237, 237, 237));
+    visuals.widgets.hovered.bg_fill = Color32::from_rgb(36, 36, 36);
+    visuals.widgets.hovered.bg_stroke = Stroke::NONE;
+    visuals.widgets.active.bg_fill = Color32::from_rgb(48, 48, 48);
+    visuals.widgets.active.bg_stroke = Stroke::NONE;
+    visuals.selection.bg_fill = Color32::WHITE;
+    visuals.selection.stroke = Stroke::new(1.0_f32, Color32::BLACK);
+    ctx.set_visuals(visuals);
+}
+
+struct TransFileGui {
+    _tray: TrayIcon,
+    config: Arc<AppConfig>,
+    hosts: Vec<String>,
+    image_as_bitmap: Arc<AtomicBool>,
+    last_activity: Arc<Mutex<String>>,
+    cmd_tx: Sender<AppCommand>,
+    cmd_rx: Receiver<AppCommand>,
+    qr_tex: TextureHandle,
+    logo_tex: TextureHandle,
+    checking_update: bool,
+    status_override: Option<String>,
+    allow_exit: bool,
+}
+
+impl TransFileGui {
+    fn trigger_update(&mut self, ctx: egui::Context) {
+        if self.checking_update {
+            return;
+        }
+        self.checking_update = true;
+        self.status_override = Some("Checking update...".into());
+        let cfg = (*self.config).clone();
+        let tx = self.cmd_tx.clone();
+        std::thread::spawn(move || {
+            match updater::check_and_apply(&cfg) {
+                Ok(UpdateOutcome::UpToDate(v)) => {
+                    let _ = tx.send(AppCommand::UpdateFinished(format!("Up to date · {v}")));
+                }
+                Ok(UpdateOutcome::OpenedBrowser(msg)) => {
+                    let _ = tx.send(AppCommand::UpdateFinished(msg));
+                }
+                Ok(UpdateOutcome::Restarting) => {
+                    let _ = tx.send(AppCommand::Quit);
+                }
+                Err(e) => {
+                    let _ = tx.send(AppCommand::UpdateFinished(format!("Error · {e}")));
+                }
+            }
+            ctx.request_repaint();
+        });
+    }
+
+    fn process_commands(&mut self, ctx: &egui::Context) {
+        while let Ok(cmd) = self.cmd_rx.try_recv() {
+            match cmd {
+                AppCommand::ShowWindow => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+                AppCommand::OpenFolder => {
+                    let _ = self.config.ensure_dirs();
+                    let _ = open::that(&self.config.save_dir);
+                }
+                AppCommand::CheckUpdate => {
+                    self.trigger_update(ctx.clone());
+                }
+                AppCommand::UpdateFinished(msg) => {
+                    self.checking_update = false;
+                    self.status_override = Some(msg);
+                }
+                AppCommand::Quit => {
+                    self.allow_exit = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+        }
+    }
+}
+
+impl eframe::App for TransFileGui {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.process_commands(ctx);
+
+        // Minimize to tray instead of killing server when user clicks X
+        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_exit {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        }
+
+        let primary_host = self
+            .hosts
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "127.0.0.1".into());
+        let addr_label = format!("{primary_host}:{}", self.config.port);
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::none().fill(Color32::BLACK).inner_margin(22.0))
+            .show(ctx, |ui| {
+                // Top bar: Monochrome logo + IP/port + Update button
+                ui.horizontal(|ui| {
+                    ui.image((self.logo_tex.id(), Vec2::splat(26.0)));
+                    ui.add_space(6.0);
+
+                    let (dot_rect, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+                    ui.painter().circle_filled(
+                        dot_rect.center(),
+                        3.5,
+                        Color32::from_rgb(34, 197, 94),
+                    );
+                    ui.label(
+                        RichText::new(&addr_label)
+                            .size(13.0)
+                            .color(Color32::from_rgb(161, 161, 170)),
+                    );
+
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let upd_label = if self.checking_update {
+                            "Checking..."
+                        } else {
+                            "Update"
+                        };
+                        let upd_btn = egui::Button::new(
+                            RichText::new(upd_label)
+                                .size(12.0)
+                                .color(Color32::from_rgb(237, 237, 237)),
+                        )
+                        .fill(Color32::from_rgb(22, 22, 22))
+                        .rounding(Rounding::same(8.0))
+                        .stroke(Stroke::NONE)
+                        .min_size(Vec2::new(68.0, 30.0));
+
+                        if ui.add_enabled(!self.checking_update, upd_btn).clicked() {
+                            self.trigger_update(ctx.clone());
+                        }
+                    });
+                });
+
+                ui.add_space(22.0);
+
+                // QR Code centered
+                ui.vertical_centered(|ui| {
+                    egui::Frame::none()
+                        .fill(Color32::WHITE)
+                        .rounding(Rounding::same(12.0))
+                        .inner_margin(8.0)
+                        .show(ui, |ui| {
+                            ui.image((self.qr_tex.id(), Vec2::splat(196.0)));
+                        });
+                });
+
+                ui.add_space(18.0);
+
+                // Borderless IP & Token row
+                let half = (ui.available_width() - 8.0) * 0.5;
+                ui.horizontal(|ui| {
+                    let copy_url_btn = egui::Button::new(
+                        RichText::new(&addr_label)
+                            .size(12.0)
+                            .color(Color32::from_rgb(212, 212, 216)),
+                    )
+                    .fill(Color32::from_rgb(20, 20, 20))
+                    .rounding(Rounding::same(8.0))
+                    .stroke(Stroke::NONE)
+                    .min_size(Vec2::new(half, 36.0));
+                    if ui.add(copy_url_btn).clicked() {
+                        let url = format!("http://{addr_label}");
+                        let _ = clipboard::set_text(&url);
+                        self.status_override = Some("Copied URL".into());
+                    }
+
+                    ui.add_space(8.0);
+
+                    let copy_tok_btn = egui::Button::new(
+                        RichText::new("Copy token")
+                            .size(12.0)
+                            .color(Color32::from_rgb(212, 212, 216)),
+                    )
+                    .fill(Color32::from_rgb(20, 20, 20))
+                    .rounding(Rounding::same(8.0))
+                    .stroke(Stroke::NONE)
+                    .min_size(Vec2::new(half, 36.0));
+                    if ui.add(copy_tok_btn).clicked() {
+                        let _ = clipboard::set_text(&self.config.token);
+                        self.status_override = Some("Copied token".into());
+                    }
+                });
+
+                ui.add_space(10.0);
+
+                // Primary action row: Phone files + Web UI
+                ui.horizontal(|ui| {
+                    let folder_btn = egui::Button::new(
+                        RichText::new("Phone files")
+                            .size(13.5)
+                            .strong()
+                            .color(Color32::BLACK),
+                    )
+                    .fill(Color32::WHITE)
+                    .rounding(Rounding::same(9.0))
+                    .stroke(Stroke::NONE)
+                    .min_size(Vec2::new(half, 40.0));
+                    if ui.add(folder_btn).clicked() {
+                        let _ = self.config.ensure_dirs();
+                        let _ = open::that(&self.config.save_dir);
+                    }
+
+                    ui.add_space(8.0);
+
+                    let web_btn = egui::Button::new(
+                        RichText::new("Web UI")
+                            .size(13.5)
+                            .color(Color32::from_rgb(237, 237, 237)),
+                    )
+                    .fill(Color32::from_rgb(22, 22, 22))
+                    .rounding(Rounding::same(9.0))
+                    .stroke(Stroke::NONE)
+                    .min_size(Vec2::new(half, 40.0));
+                    if ui.add(web_btn).clicked() {
+                        let _ = open::that(format!("http://127.0.0.1:{}/", self.config.port));
+                    }
+                });
+
+                ui.add_space(16.0);
+
+                // Image clipboard mode toggle
+                let mut as_bitmap = self.image_as_bitmap.load(Ordering::Relaxed);
+                ui.horizontal(|ui| {
+                    if ui
+                        .checkbox(
+                            &mut as_bitmap,
+                            RichText::new("Paste as image")
+                                .size(13.0)
+                                .color(Color32::from_rgb(161, 161, 170)),
+                        )
+                        .changed()
+                    {
+                        self.image_as_bitmap.store(as_bitmap, Ordering::Relaxed);
+                        let mut updated = (*self.config).clone();
+                        updated.image_clipboard_mode = if as_bitmap {
+                            ImageClipboardMode::Bitmap
+                        } else {
+                            ImageClipboardMode::File
+                        };
+                        let _ = updated.save();
+                    }
+                });
+
+                ui.add_space(14.0);
+
+                // Minimal 1-line status footer
+                let footer_text = self
+                    .status_override
+                    .clone()
+                    .or_else(|| self.last_activity.lock().ok().map(|g| g.clone()))
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| format!("v{} · Ready", env!("CARGO_PKG_VERSION")));
+
+                ui.label(
+                    RichText::new(footer_text)
+                        .size(12.0)
+                        .color(Color32::from_rgb(113, 113, 122)),
+                );
+            });
+    }
+}

@@ -15,7 +15,8 @@ use qrcode::QrCode;
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncWriteExt, BufWriter};
 use tracing::{error, info, warn};
 
@@ -23,6 +24,16 @@ use tracing::{error, info, warn};
 pub struct AppState {
     pub config: Arc<AppConfig>,
     pub hostname: String,
+    pub image_as_bitmap: Arc<AtomicBool>,
+    pub last_activity: Arc<Mutex<String>>,
+}
+
+impl AppState {
+    pub fn set_activity(&self, msg: impl Into<String>) {
+        if let Ok(mut guard) = self.last_activity.lock() {
+            *guard = msg.into();
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -190,6 +201,8 @@ async fn api_text(
             .and_then(|n| n.to_str())
             .unwrap_or("Note.txt")
             .to_string();
+        let msg = format!("Saved {name} -> Phone files");
+        state.set_activity(&msg);
         notify::show_toast(
             state.config.show_notifications,
             "Saved",
@@ -211,6 +224,7 @@ async fn api_text(
     match res {
         Ok(Ok(())) => {
             let preview: String = payload.text.chars().take(60).collect();
+            state.set_activity("Copied text");
             notify::show_toast(
                 state.config.show_notifications,
                 "Copied text",
@@ -254,10 +268,15 @@ async fn api_upload(
         .to_ascii_lowercase();
     let to_clipboard = target == "clipboard";
 
+    let default_image_mode = if state.image_as_bitmap.load(Ordering::Relaxed) {
+        ImageClipboardMode::Bitmap
+    } else {
+        ImageClipboardMode::File
+    };
     let image_mode = match q.image_mode.as_deref().map(str::to_ascii_lowercase).as_deref() {
         Some("file") => ImageClipboardMode::File,
         Some("bitmap") => ImageClipboardMode::Bitmap,
-        _ => state.config.image_clipboard_mode,
+        _ => default_image_mode,
     };
 
     let dest_dir = if to_clipboard {
@@ -360,6 +379,7 @@ async fn api_upload(
             let txt_clone = combined.clone();
             match tokio::task::spawn_blocking(move || clipboard::set_text(&txt_clone)).await {
                 Ok(Ok(())) => {
+                    state.set_activity("Copied text");
                     notify::show_toast(
                         state.config.show_notifications,
                         "Copied text",
@@ -420,6 +440,7 @@ async fn api_upload(
         } else {
             format!("Saved {} files -> Phone files", display_names.len())
         };
+        state.set_activity(&summary);
         notify::show_toast(
             state.config.show_notifications,
             "Saved",
@@ -476,6 +497,7 @@ async fn api_upload(
             } else {
                 format!("Copied {} files", saved_paths.len())
             };
+            state.set_activity(&summary);
             notify::show_toast(
                 state.config.show_notifications,
                 "Clipboard ready",

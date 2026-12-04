@@ -29,12 +29,29 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="12dp"
+                android:layout_marginEnd="8dp"
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="Not paired"
                 android:textColor="#888888"
                 android:textSize="13sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnUpdate"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:minWidth="0dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:stateListAnimator="@null"
+                android:text="Update"
+                android:textAllCaps="false"
+                android:textColor="#EDEDED"
+                android:textSize="12sp"
+                app:backgroundTint="#161616"
+                app:cornerRadius="8dp"
+                app:strokeWidth="0dp" />
         </LinearLayout>
 
         <LinearLayout

@@ -77,6 +77,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnDiscover.setOnClickListener { discoverPc() }
+        binding.btnUpdate.setOnClickListener { checkForUpdates() }
 
         binding.switchImageBitmap.setOnCheckedChangeListener { _, checked ->
             Prefs.setImageAsBitmap(this, checked)
@@ -208,6 +209,43 @@ class MainActivity : AppCompatActivity() {
             binding.txtStatus.text = outcome.message
             Toast.makeText(this@MainActivity, outcome.message, Toast.LENGTH_SHORT).show()
             if (outcome.ok) binding.edtText.setText("")
+        }
+    }
+
+    private fun checkForUpdates() {
+        binding.btnUpdate.isEnabled = false
+        binding.txtStatus.text = "Checking update..."
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { Updater.checkLatest() }
+            when (result) {
+                is UpdateCheckResult.UpToDate -> {
+                    binding.txtStatus.text = "Up to date · ${result.currentVersion}"
+                }
+                is UpdateCheckResult.OpenBrowser -> {
+                    binding.txtStatus.text = "Open GitHub Releases"
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(result.url)))
+                }
+                is UpdateCheckResult.Available -> {
+                    binding.txtStatus.text = "Downloading ${result.tag}..."
+                    val file = withContext(Dispatchers.IO) {
+                        Updater.downloadApk(this@MainActivity, result.apkUrl) { pct ->
+                            runOnUiThread {
+                                binding.txtStatus.text = "Downloading ${result.tag} · $pct%"
+                            }
+                        }
+                    }
+                    if (file != null) {
+                        binding.txtStatus.text = "Ready · ${result.tag}"
+                        Updater.installApk(this@MainActivity, file)
+                    } else {
+                        binding.txtStatus.text = "Download failed"
+                    }
+                }
+                is UpdateCheckResult.Error -> {
+                    binding.txtStatus.text = result.message
+                }
+            }
+            binding.btnUpdate.isEnabled = true
         }
     }
 }

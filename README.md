@@ -4,9 +4,9 @@ Send images, videos, files, and text from Android to Windows Clipboard or `Deskt
 
 ## Structure
 
-- `windows-receiver/` — Rust HTTP + UDP discovery server, System Tray, Win32 Clipboard (`CF_UNICODETEXT`, `CF_DIB`, `CF_HDROP`).
-- `android-app/` — Kotlin Android client with native Share Sheet targets (`Clipboard` / `Phone files`).
-- `.github/workflows/` — Automated Android APK and Windows EXE builds.
+- `windows-receiver/` — Rust HTTP + UDP discovery server, System Tray, Win32 Clipboard (`CF_UNICODETEXT`, `CF_DIB`, `CF_HDROP`), GitHub self-updater.
+- `android-app/` — Kotlin Android client with native Share Sheet targets (`Clipboard` / `Phone files`) and in-app GitHub updater.
+- `.github/workflows/` — Automated Android APK, Windows EXE, and GitHub Release builds.
 
 ## Windows Setup
 
@@ -24,6 +24,10 @@ Send images, videos, files, and text from Android to Windows Clipboard or `Deskt
    powershell -ExecutionPolicy Bypass -File .\scripts\install-startup.ps1
    ```
 
-## Android Setup
+## Publishing Releases (Auto-Update)
 
-Download `TransFile-OnePlus.apk` from GitHub Actions (`Build Android APK (OnePlus)`), install on Android, tap **Scan QR**, and share any media/file directly via the system Share Sheet.
+Push a version tag (e.g. `v0.1.1`) or trigger **Release (Windows & Android)** in GitHub Actions to publish `TransFile-OnePlus.apk` and `transfile-receiver.exe`.
+
+- **Windows:** Right-click tray icon -> **Check update**.
+- **Android:** Tap **Update** in the app.
+- Note: Private repos require a `github_token` in `%APPDATA%\TransFile\config.json` (PC) or fallback to browser login on GitHub Releases; making the repo public enables zero-config updates on both devices.

@@ -4,6 +4,7 @@ mod discovery;
 mod notify;
 mod server;
 mod storage;
+mod updater;
 
 use crate::config::AppConfig;
 use crate::server::{build_router, collect_candidate_ips, AppState};
@@ -20,14 +21,17 @@ use winit::window::WindowId;
 #[derive(Debug, Clone)]
 enum UserEvent {
     Menu(MenuId),
+    Quit,
 }
 
 struct TrayApp {
     _tray: Option<TrayIcon>,
     id_pair: MenuId,
     id_folder: MenuId,
+    id_update: MenuId,
     id_quit: MenuId,
     config: Arc<AppConfig>,
+    proxy: winit::event_loop::EventLoopProxy<UserEvent>,
 }
 
 impl ApplicationHandler<UserEvent> for TrayApp {
@@ -42,15 +46,24 @@ impl ApplicationHandler<UserEvent> for TrayApp {
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
-        let UserEvent::Menu(id) = event;
-        if id == self.id_pair {
-            let url = format!("http://127.0.0.1:{}/pair", self.config.port);
-            let _ = open::that(url);
-        } else if id == self.id_folder {
-            let _ = self.config.ensure_dirs();
-            let _ = open::that(&self.config.save_dir);
-        } else if id == self.id_quit {
-            event_loop.exit();
+        match event {
+            UserEvent::Quit => event_loop.exit(),
+            UserEvent::Menu(id) => {
+                if id == self.id_pair {
+                    let url = format!("http://127.0.0.1:{}/pair", self.config.port);
+                    let _ = open::that(url);
+                } else if id == self.id_folder {
+                    let _ = self.config.ensure_dirs();
+                    let _ = open::that(&self.config.save_dir);
+                } else if id == self.id_update {
+                    let proxy = self.proxy.clone();
+                    updater::check_in_background((*self.config).clone(), move || {
+                        let _ = proxy.send_event(UserEvent::Quit);
+                    });
+                } else if id == self.id_quit {
+                    event_loop.exit();
+                }
+            }
         }
     }
 }
@@ -107,6 +120,7 @@ fn main() -> anyhow::Result<()> {
     let headless = args.iter().any(|a| a == "--headless");
     let open_pair_on_start = args.iter().any(|a| a == "--pair");
 
+    updater::cleanup_old_executable();
     let config = Arc::new(AppConfig::load_or_create()?);
     let _ = storage::cleanup_old_cache(&config.clipboard_cache_dir, 7);
 
@@ -176,29 +190,37 @@ fn main() -> anyhow::Result<()> {
     let proxy = event_loop.create_proxy();
 
     let menu = Menu::new();
-    let status_item = MenuItem::new(format!("Listening · :{}", config.port), false, None);
+    let status_item = MenuItem::new(
+        format!("v{} · :{}", env!("CARGO_PKG_VERSION"), config.port),
+        false,
+        None,
+    );
     let pair_item = MenuItem::new("Pair QR", true, None);
     let folder_item = MenuItem::new("Phone files", true, None);
+    let update_item = MenuItem::new("Check update", true, None);
     let quit_item = MenuItem::new("Quit", true, None);
 
     let id_pair = pair_item.id().clone();
     let id_folder = folder_item.id().clone();
+    let id_update = update_item.id().clone();
     let id_quit = quit_item.id().clone();
 
     menu.append(&status_item)?;
     menu.append(&PredefinedMenuItem::separator())?;
     menu.append(&pair_item)?;
     menu.append(&folder_item)?;
+    menu.append(&update_item)?;
     menu.append(&PredefinedMenuItem::separator())?;
     menu.append(&quit_item)?;
 
+    let menu_proxy = proxy.clone();
     MenuEvent::set_event_handler(Some(move |ev: MenuEvent| {
-        let _ = proxy.send_event(UserEvent::Menu(ev.id));
+        let _ = menu_proxy.send_event(UserEvent::Menu(ev.id));
     }));
 
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
-        .with_tooltip(format!("TransFile — Port {}", config.port))
+        .with_tooltip(format!("TransFile · :{}", config.port))
         .with_icon(create_tray_icon_image())
         .build()?;
 
@@ -206,8 +228,10 @@ fn main() -> anyhow::Result<()> {
         _tray: Some(tray),
         id_pair,
         id_folder,
+        id_update,
         id_quit,
         config,
+        proxy,
     };
 
     event_loop.run_app(&mut app)?;

@@ -13,6 +13,8 @@ pub struct AppConfig {
     pub clipboard_cache_dir: PathBuf,
     pub image_clipboard_mode: ImageClipboardMode,
     pub show_notifications: bool,
+    #[serde(default)]
+    pub github_token: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +77,7 @@ impl AppConfig {
             clipboard_cache_dir: Self::default_clipboard_cache_dir(),
             image_clipboard_mode: ImageClipboardMode::Bitmap,
             show_notifications: true,
+            github_token: None,
         };
         cfg.save()?;
         cfg.ensure_dirs()?;

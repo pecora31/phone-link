@@ -19,6 +19,7 @@ $sc1 = $wsh.CreateShortcut($startupShortcut)
 $sc1.TargetPath = $exePath
 $sc1.Arguments = "--minimized"
 $sc1.WorkingDirectory = Split-Path -Parent $exePath
+$sc1.IconLocation = "$exePath, 0"
 $sc1.Description = "TransFile Receiver"
 $sc1.Save()
 
@@ -27,6 +28,7 @@ $desktopShortcut = Join-Path $desktopDir "TransFile.lnk"
 $sc2 = $wsh.CreateShortcut($desktopShortcut)
 $sc2.TargetPath = $exePath
 $sc2.WorkingDirectory = Split-Path -Parent $exePath
+$sc2.IconLocation = "$exePath, 0"
 $sc2.Description = "TransFile"
 $sc2.Save()
 

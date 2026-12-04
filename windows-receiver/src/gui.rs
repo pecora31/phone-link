@@ -7,12 +7,19 @@ use eframe::egui::{
     TextureOptions, Vec2,
 };
 use qrcode::{Color as QrColor, QrCode};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    SetForegroundWindow, ShowWindow, SW_HIDE, SW_RESTORE, SW_SHOW,
+};
+
+use crate::tray_menu::{show_vercel_tray_menu, TrayAction};
 
 #[derive(Serialize)]
 struct PairPayload {
@@ -101,6 +108,34 @@ fn build_qr_image(payload: &str) -> ColorImage {
     }
 }
 
+fn restore_window(hwnd_holder: &AtomicIsize, ctx_holder: &Arc<Mutex<Option<egui::Context>>>) {
+    let raw = hwnd_holder.load(Ordering::SeqCst);
+    if raw != 0 {
+        let hwnd = raw as HWND;
+        unsafe {
+            ShowWindow(hwnd, SW_SHOW);
+            ShowWindow(hwnd, SW_RESTORE);
+            SetForegroundWindow(hwnd);
+        }
+    }
+    if let Ok(guard) = ctx_holder.lock() {
+        if let Some(ctx) = guard.as_ref() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            ctx.request_repaint();
+        }
+    }
+}
+
+fn apply_dark_titlebar(hwnd: HWND) {
+    unsafe {
+        let dark: u32 = 1;
+        let _ = DwmSetWindowAttribute(hwnd, 20, (&dark as *const u32) as *const _, 4);
+        let black: u32 = 0x00000000;
+        let _ = DwmSetWindowAttribute(hwnd, 35, (&black as *const u32) as *const _, 4);
+    }
+}
+
 pub fn run_gui(
     config: Arc<AppConfig>,
     hostname: String,
@@ -116,82 +151,61 @@ pub fn run_gui(
         height: 32,
     };
 
-    let menu = Menu::new();
-    let open_item = MenuItem::new("Open", true, None);
-    let folder_item = MenuItem::new("Phone files", true, None);
-    let update_item = MenuItem::new("Check update", true, None);
-    let quit_item = MenuItem::new("Quit", true, None);
-
-    let id_open = open_item.id().clone();
-    let id_folder = folder_item.id().clone();
-    let id_update = update_item.id().clone();
-    let id_quit = quit_item.id().clone();
-
-    menu.append(&open_item)?;
-    menu.append(&folder_item)?;
-    menu.append(&update_item)?;
-    menu.append(&PredefinedMenuItem::separator())?;
-    menu.append(&quit_item)?;
-
     let tray = TrayIconBuilder::new()
-        .with_menu(Box::new(menu))
         .with_tooltip(format!("TransFile · :{}", config.port))
         .with_icon(tray_icon_img)
         .build()?;
 
     let (cmd_tx, cmd_rx) = mpsc::channel::<AppCommand>();
     let egui_ctx_holder: Arc<Mutex<Option<egui::Context>>> = Arc::new(Mutex::new(None));
+    let hwnd_holder = Arc::new(AtomicIsize::new(0));
 
-    // Forward tray menu events
+    // Handle tray left-click (Open) and right-click (Vercel dark popup menu)
     {
         let tx = cmd_tx.clone();
         let ctx_ref = Arc::clone(&egui_ctx_holder);
-        MenuEvent::set_event_handler(Some(move |ev: MenuEvent| {
-            let cmd = if ev.id == id_open {
-                Some(AppCommand::ShowWindow)
-            } else if ev.id == id_folder {
-                Some(AppCommand::OpenFolder)
-            } else if ev.id == id_update {
-                Some(AppCommand::CheckUpdate)
-            } else if ev.id == id_quit {
-                Some(AppCommand::Quit)
-            } else {
-                None
-            };
-            if let Some(c) = cmd {
-                let is_show = matches!(c, AppCommand::ShowWindow);
-                let _ = tx.send(c);
-                if let Ok(guard) = ctx_ref.lock() {
-                    if let Some(ctx) = guard.as_ref() {
-                        if is_show {
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-                        }
-                        ctx.request_repaint();
-                    }
-                }
-            }
-        }));
-    }
-
-    // Forward tray left-click -> open window
-    {
-        let tx = cmd_tx.clone();
-        let ctx_ref = Arc::clone(&egui_ctx_holder);
+        let hwnd_ref = Arc::clone(&hwnd_holder);
+        let header = format!("v{} · :{}", env!("CARGO_PKG_VERSION"), config.port);
         TrayIconEvent::set_event_handler(Some(move |ev: TrayIconEvent| {
             if let TrayIconEvent::Click {
-                button: MouseButton::Left,
+                button,
                 button_state: MouseButtonState::Up,
                 ..
             } = ev
             {
-                let _ = tx.send(AppCommand::ShowWindow);
-                if let Ok(guard) = ctx_ref.lock() {
-                    if let Some(ctx) = guard.as_ref() {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-                        ctx.request_repaint();
+                match button {
+                    MouseButton::Left => {
+                        restore_window(&hwnd_ref, &ctx_ref);
+                        let _ = tx.send(AppCommand::ShowWindow);
                     }
+                    MouseButton::Right => {
+                        let tx2 = tx.clone();
+                        let ctx2 = Arc::clone(&ctx_ref);
+                        let hwnd2 = Arc::clone(&hwnd_ref);
+                        show_vercel_tray_menu(header.clone(), move |action| match action {
+                            TrayAction::Open => {
+                                restore_window(&hwnd2, &ctx2);
+                                let _ = tx2.send(AppCommand::ShowWindow);
+                            }
+                            TrayAction::PhoneFiles => {
+                                let _ = tx2.send(AppCommand::OpenFolder);
+                                if let Ok(g) = ctx2.lock() {
+                                    if let Some(c) = g.as_ref() {
+                                        c.request_repaint();
+                                    }
+                                }
+                            }
+                            TrayAction::CheckUpdate => {
+                                restore_window(&hwnd2, &ctx2);
+                                let _ = tx2.send(AppCommand::CheckUpdate);
+                            }
+                            TrayAction::Quit => {
+                                let _ = tx2.send(AppCommand::Quit);
+                                std::process::exit(0);
+                            }
+                        });
+                    }
+                    _ => {}
                 }
             }
         }));
@@ -206,6 +220,7 @@ pub fn run_gui(
         ..Default::default()
     };
 
+    let hwnd_setup = Arc::clone(&hwnd_holder);
     eframe::run_native(
         "TransFile",
         options,
@@ -213,6 +228,13 @@ pub fn run_gui(
             apply_vercel_style(&cc.egui_ctx);
             if let Ok(mut guard) = egui_ctx_holder.lock() {
                 *guard = Some(cc.egui_ctx.clone());
+            }
+            if let Ok(wh) = cc.window_handle() {
+                if let RawWindowHandle::Win32(h) = wh.as_raw() {
+                    let hwnd = h.hwnd.get() as HWND;
+                    hwnd_setup.store(hwnd as isize, Ordering::SeqCst);
+                    apply_dark_titlebar(hwnd);
+                }
             }
 
             let hosts = collect_candidate_ips();
@@ -242,6 +264,7 @@ pub fn run_gui(
                 hosts,
                 image_as_bitmap,
                 last_activity,
+                hwnd_holder: hwnd_setup,
                 cmd_tx,
                 cmd_rx,
                 qr_tex,
@@ -281,6 +304,7 @@ struct TransFileGui {
     hosts: Vec<String>,
     image_as_bitmap: Arc<AtomicBool>,
     last_activity: Arc<Mutex<String>>,
+    hwnd_holder: Arc<AtomicIsize>,
     cmd_tx: Sender<AppCommand>,
     cmd_rx: Receiver<AppCommand>,
     qr_tex: TextureHandle,
@@ -352,7 +376,14 @@ impl eframe::App for TransFileGui {
         // Minimize to tray instead of killing server when user clicks X
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_exit {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            let raw = self.hwnd_holder.load(Ordering::SeqCst);
+            if raw != 0 {
+                unsafe {
+                    ShowWindow(raw as HWND, SW_HIDE);
+                }
+            } else {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            }
         }
 
         let primary_host = self

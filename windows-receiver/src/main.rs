@@ -7,6 +7,7 @@ mod gui;
 mod notify;
 mod server;
 mod storage;
+mod tray_menu;
 mod updater;
 
 use crate::config::{AppConfig, ImageClipboardMode};

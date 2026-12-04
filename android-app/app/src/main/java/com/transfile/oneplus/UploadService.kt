@@ -41,6 +41,7 @@ class UploadService : Service() {
             notifId,
             buildProgressNotif("Connecting...", 0, true)
         )
+        UploadState.update(UploadProgress(true, 0, "Connecting..."))
 
         scope.launch {
             val outcome = when {
@@ -49,21 +50,31 @@ class UploadService : Service() {
                     var lastUpdate = 0L
                     TransFileClient.uploadUris(applicationContext, uris, target) { sent, total ->
                         val now = System.currentTimeMillis()
-                        if (now - lastUpdate > 250) {
+                        if (now - lastUpdate > 120) {
                             lastUpdate = now
                             val pct = if (total > 0) ((sent * 100) / total).toInt().coerceIn(0, 100) else 0
-                            val msg = if (total > 0) {
-                                "Sending ${uris.size} · $pct%"
+                            val label = if (total > 0) {
+                                "Sending ${uris.size}..."
                             } else {
                                 "Sending ${uris.size} · ${sent / 1024} KB"
                             }
-                            nm.notify(notifId, buildProgressNotif(msg, pct, total <= 0))
+                            UploadState.update(UploadProgress(true, pct, label))
+                            nm.notify(notifId, buildProgressNotif("$label $pct%", pct, total <= 0))
                         }
                     }
                 }
                 else -> UploadOutcome(false, "Nothing to send")
             }
 
+            UploadState.update(
+                UploadProgress(
+                    isUploading = false,
+                    percent = if (outcome.ok) 100 else 0,
+                    label = if (outcome.ok) "Sent" else "Failed",
+                    ok = outcome.ok,
+                    doneMessage = outcome.message
+                )
+            )
             showResultNotification(startId, outcome)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf(startId)

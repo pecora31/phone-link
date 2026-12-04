@@ -12,6 +12,7 @@
         android:orientation="vertical"
         android:padding="20dp">
 
+        <!-- Top Bar -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -24,123 +25,240 @@
                 android:contentDescription="@string/app_name"
                 android:src="@drawable/ic_logo_mono" />
 
+            <View
+                android:id="@+id/statusDot"
+                android:layout_width="7dp"
+                android:layout_height="7dp"
+                android:layout_marginStart="10dp"
+                android:background="@drawable/bg_status_dot" />
+
             <TextView
                 android:id="@+id/txtStatus"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
+                android:layout_marginStart="8dp"
                 android:layout_marginEnd="8dp"
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="Not paired"
+                android:text="Not connected"
                 android:textColor="#888888"
                 android:textSize="13sp" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnUpdate"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:minWidth="0dp"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:stateListAnimator="@null"
-                android:text="Update"
-                android:textAllCaps="false"
-                android:textColor="#EDEDED"
-                android:textSize="12sp"
-                app:backgroundTint="#161616"
-                app:cornerRadius="8dp"
-                app:strokeWidth="0dp" />
+            <ImageButton
+                android:id="@+id/btnSettings"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="@drawable/bg_tile"
+                android:contentDescription="Settings"
+                android:src="@drawable/ic_settings" />
         </LinearLayout>
 
+        <!-- Section 1: Media & Files -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:orientation="horizontal">
+            android:layout_height="48dp"
+            android:layout_marginTop="24dp"
+            android:background="@drawable/bg_segment"
+            android:orientation="horizontal"
+            android:padding="4dp">
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnScanQr"
+                android:id="@+id/fileSegClip"
                 android:layout_width="0dp"
-                android:layout_height="46dp"
-                android:layout_marginEnd="8dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="4dp"
                 android:layout_weight="1"
-                android:stateListAnimator="@null"
-                android:text="Scan QR"
-                android:textAllCaps="false"
-                android:textColor="#000000"
-                app:backgroundTint="#FFFFFF"
-                app:cornerRadius="10dp"
-                app:strokeWidth="0dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnDiscover"
-                android:layout_width="0dp"
-                android:layout_height="46dp"
-                android:layout_weight="1"
-                android:stateListAnimator="@null"
-                android:text="Find"
-                android:textAllCaps="false"
-                android:textColor="#EDEDED"
-                app:backgroundTint="#161616"
-                app:cornerRadius="10dp"
-                app:strokeWidth="0dp" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:orientation="horizontal">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnPickToClipboard"
-                android:layout_width="0dp"
-                android:layout_height="46dp"
-                android:layout_marginEnd="8dp"
-                android:layout_weight="1"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
                 android:stateListAnimator="@null"
                 android:text="Clipboard"
                 android:textAllCaps="false"
-                android:textColor="#000000"
-                app:backgroundTint="#FFFFFF"
-                app:cornerRadius="10dp"
+                android:textColor="#FFFFFF"
+                android:textSize="13.5sp"
+                app:backgroundTint="#222222"
+                app:cornerRadius="9dp"
                 app:strokeWidth="0dp" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnPickToFolder"
+                android:id="@+id/fileSegFolder"
                 android:layout_width="0dp"
-                android:layout_height="46dp"
+                android:layout_height="match_parent"
                 android:layout_weight="1"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
                 android:stateListAnimator="@null"
                 android:text="Phone files"
                 android:textAllCaps="false"
-                android:textColor="#EDEDED"
-                app:backgroundTint="#161616"
-                app:cornerRadius="10dp"
+                android:textColor="#888888"
+                android:textSize="13.5sp"
+                app:backgroundTint="@android:color/transparent"
+                app:cornerRadius="9dp"
                 app:strokeWidth="0dp" />
         </LinearLayout>
 
-        <com.google.android.material.materialswitch.MaterialSwitch
-            android:id="@+id/switchImageBitmap"
+        <!-- Empty + Picker -->
+        <LinearLayout
+            android:id="@+id/pickZone"
+            android:layout_width="match_parent"
+            android:layout_height="156dp"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_rounded_14"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <FrameLayout
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_plus_circle">
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_plus" />
+            </FrameLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Add media or files"
+                android:textColor="#888888"
+                android:textSize="13.5sp" />
+        </LinearLayout>
+
+        <!-- Selected Files 3-Column Grid -->
+        <FrameLayout
+            android:id="@+id/selectedBox"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:checked="true"
-            android:text="Paste as image"
-            android:textColor="#A1A1AA"
-            android:textSize="14sp"
-            app:thumbTint="#FFFFFF"
-            app:trackTint="#27272A" />
+            android:background="@drawable/bg_rounded_14"
+            android:padding="6dp"
+            android:visibility="gone">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/recyclerFiles"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:nestedScrollingEnabled="false" />
+        </FrameLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnSendFiles"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="12dp"
+            android:enabled="false"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:stateListAnimator="@null"
+            android:text="Send to PC"
+            android:textAllCaps="false"
+            android:textColor="#52525B"
+            android:textSize="14.5sp"
+            app:backgroundTint="#1C1C1C"
+            app:cornerRadius="10dp"
+            app:strokeWidth="0dp" />
+
+        <!-- Live Progress -->
+        <LinearLayout
+            android:id="@+id/progressWrap"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/txtProgLabel"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Sending..."
+                    android:textColor="#A1A1AA"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/txtProgPct"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0%"
+                    android:textColor="#A1A1AA"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <com.google.android.material.progressindicator.LinearProgressIndicator
+                android:id="@+id/progressBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:max="100"
+                android:progress="0"
+                app:indicatorColor="#FFFFFF"
+                app:trackColor="#1A1A1A"
+                app:trackCornerRadius="4dp"
+                app:trackThickness="5dp" />
+        </LinearLayout>
+
+        <!-- Section 2: Text -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="26dp"
+            android:background="@drawable/bg_segment"
+            android:orientation="horizontal"
+            android:padding="4dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/textSegClip"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:stateListAnimator="@null"
+                android:text="Clipboard"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="13.5sp"
+                app:backgroundTint="#222222"
+                app:cornerRadius="9dp"
+                app:strokeWidth="0dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/textSegFolder"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:stateListAnimator="@null"
+                android:text="Phone files (.txt)"
+                android:textAllCaps="false"
+                android:textColor="#888888"
+                android:textSize="13.5sp"
+                app:backgroundTint="@android:color/transparent"
+                app:cornerRadius="9dp"
+                app:strokeWidth="0dp" />
+        </LinearLayout>
 
         <com.google.android.material.textfield.TextInputLayout
             style="@style/Widget.Material3.TextInputLayout.FilledBox"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:hint="Text or URL"
-            android:textColorHint="#666666"
+            android:layout_marginTop="12dp"
+            android:hint="Text or link"
+            android:textColorHint="#52525B"
             app:boxBackgroundColor="#141414"
             app:boxCornerRadiusBottomEnd="10dp"
             app:boxCornerRadiusBottomStart="10dp"
@@ -159,150 +277,22 @@
                 android:textColor="#EDEDED" />
         </com.google.android.material.textfield.TextInputLayout>
 
-        <LinearLayout
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnSendText"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:orientation="horizontal">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnSendTextClipboard"
-                android:layout_width="0dp"
-                android:layout_height="46dp"
-                android:layout_marginEnd="8dp"
-                android:layout_weight="1"
-                android:stateListAnimator="@null"
-                android:text="Copy text"
-                android:textAllCaps="false"
-                android:textColor="#000000"
-                app:backgroundTint="#FFFFFF"
-                app:cornerRadius="10dp"
-                app:strokeWidth="0dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnSendTextFolder"
-                android:layout_width="0dp"
-                android:layout_height="46dp"
-                android:layout_weight="1"
-                android:stateListAnimator="@null"
-                android:text="Save .txt"
-                android:textAllCaps="false"
-                android:textColor="#EDEDED"
-                app:backgroundTint="#161616"
-                app:cornerRadius="10dp"
-                app:strokeWidth="0dp" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:orientation="horizontal">
-
-            <com.google.android.material.textfield.TextInputLayout
-                style="@style/Widget.Material3.TextInputLayout.FilledBox"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:layout_weight="2"
-                android:hint="Host"
-                android:textColorHint="#666666"
-                app:boxBackgroundColor="#141414"
-                app:boxCornerRadiusBottomEnd="10dp"
-                app:boxCornerRadiusBottomStart="10dp"
-                app:boxCornerRadiusTopEnd="10dp"
-                app:boxCornerRadiusTopStart="10dp"
-                app:boxStrokeWidth="0dp"
-                app:boxStrokeWidthFocused="0dp">
-
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/edtHost"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:inputType="textUri"
-                    android:textColor="#EDEDED" />
-            </com.google.android.material.textfield.TextInputLayout>
-
-            <com.google.android.material.textfield.TextInputLayout
-                style="@style/Widget.Material3.TextInputLayout.FilledBox"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:hint="Port"
-                android:textColorHint="#666666"
-                app:boxBackgroundColor="#141414"
-                app:boxCornerRadiusBottomEnd="10dp"
-                app:boxCornerRadiusBottomStart="10dp"
-                app:boxCornerRadiusTopEnd="10dp"
-                app:boxCornerRadiusTopStart="10dp"
-                app:boxStrokeWidth="0dp"
-                app:boxStrokeWidthFocused="0dp">
-
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/edtPort"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:inputType="number"
-                    android:textColor="#EDEDED" />
-            </com.google.android.material.textfield.TextInputLayout>
-        </LinearLayout>
-
-        <com.google.android.material.textfield.TextInputLayout
-            style="@style/Widget.Material3.TextInputLayout.FilledBox"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:hint="Token"
-            android:textColorHint="#666666"
-            app:boxBackgroundColor="#141414"
-            app:boxCornerRadiusBottomEnd="10dp"
-            app:boxCornerRadiusBottomStart="10dp"
-            app:boxCornerRadiusTopEnd="10dp"
-            app:boxCornerRadiusTopStart="10dp"
-            app:boxStrokeWidth="0dp"
-            app:boxStrokeWidthFocused="0dp">
-
-            <com.google.android.material.textfield.TextInputEditText
-                android:id="@+id/edtToken"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:inputType="textNoSuggestions"
-                android:textColor="#EDEDED" />
-        </com.google.android.material.textfield.TextInputLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:orientation="horizontal">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnSaveConfig"
-                android:layout_width="0dp"
-                android:layout_height="46dp"
-                android:layout_marginEnd="8dp"
-                android:layout_weight="1"
-                android:stateListAnimator="@null"
-                android:text="Save"
-                android:textAllCaps="false"
-                android:textColor="#000000"
-                app:backgroundTint="#FFFFFF"
-                app:cornerRadius="10dp"
-                app:strokeWidth="0dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnTestPing"
-                android:layout_width="0dp"
-                android:layout_height="46dp"
-                android:layout_weight="1"
-                android:stateListAnimator="@null"
-                android:text="Ping"
-                android:textAllCaps="false"
-                android:textColor="#EDEDED"
-                app:backgroundTint="#161616"
-                app:cornerRadius="10dp"
-                app:strokeWidth="0dp" />
-        </LinearLayout>
+            android:layout_height="48dp"
+            android:layout_marginTop="12dp"
+            android:enabled="false"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:stateListAnimator="@null"
+            android:text="Send to PC"
+            android:textAllCaps="false"
+            android:textColor="#52525B"
+            android:textSize="14.5sp"
+            app:backgroundTint="#1C1C1C"
+            app:cornerRadius="10dp"
+            app:strokeWidth="0dp" />
 
     </LinearLayout>
 </ScrollView>

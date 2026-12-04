@@ -4,5 +4,6 @@
 /android-app/app/build/
 /android-app/local.properties
 /dist/
+/preview/
 *.iml
 .idea/

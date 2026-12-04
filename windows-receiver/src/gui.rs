@@ -216,7 +216,7 @@ pub fn run_gui(
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([360.0, 540.0])
+            .with_inner_size([640.0, 356.0])
             .with_resizable(false)
             .with_visible(!start_hidden)
             .with_icon(viewport_icon),
@@ -450,185 +450,223 @@ impl eframe::App for TransFileGui {
                     });
                 });
 
-                ui.add_space(22.0);
-
-                // QR Code centered
-                ui.vertical_centered(|ui| {
-                    egui::Frame::none()
-                        .fill(Color32::WHITE)
-                        .rounding(Rounding::same(12.0))
-                        .inner_margin(8.0)
-                        .show(ui, |ui| {
-                            ui.image((self.qr_tex.id(), Vec2::splat(196.0)));
-                        });
-                });
-
                 ui.add_space(18.0);
 
-                // Borderless IP & Token row
-                let half = (ui.available_width() - 8.0) * 0.5;
+                // Two-column layout: Left = QR + pairing pills | Right = Drop/Pick zone + actions
+                let total_w = ui.available_width();
+                let left_w = 224.0_f32;
+                let right_w = (total_w - left_w - 20.0).max(200.0);
+
                 ui.horizontal(|ui| {
-                    let copy_url_btn = egui::Button::new(
-                        RichText::new(&addr_label)
-                            .size(12.0)
-                            .color(Color32::from_rgb(212, 212, 216)),
-                    )
-                    .fill(Color32::from_rgb(20, 20, 20))
-                    .rounding(Rounding::same(8.0))
-                    .stroke(Stroke::NONE)
-                    .min_size(Vec2::new(half, 36.0));
-                    if ui.add(copy_url_btn).clicked() {
-                        let url = format!("http://{addr_label}");
-                        let _ = clipboard::set_text(&url);
-                        self.status_override = Some("Copied URL".into());
-                    }
+                    // Left column: QR + URL/Token copy
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(left_w, 260.0),
+                        Layout::top_down(Align::Center),
+                        |ui| {
+                            egui::Frame::none()
+                                .fill(Color32::WHITE)
+                                .rounding(Rounding::same(12.0))
+                                .inner_margin(8.0)
+                                .show(ui, |ui| {
+                                    ui.image((self.qr_tex.id(), Vec2::splat(172.0)));
+                                });
 
-                    ui.add_space(8.0);
+                            ui.add_space(10.0);
 
-                    let copy_tok_btn = egui::Button::new(
-                        RichText::new("Copy token")
-                            .size(12.0)
-                            .color(Color32::from_rgb(212, 212, 216)),
-                    )
-                    .fill(Color32::from_rgb(20, 20, 20))
-                    .rounding(Rounding::same(8.0))
-                    .stroke(Stroke::NONE)
-                    .min_size(Vec2::new(half, 36.0));
-                    if ui.add(copy_tok_btn).clicked() {
-                        let _ = clipboard::set_text(&self.config.token);
-                        self.status_override = Some("Copied token".into());
-                    }
-                });
+                            let half_left = (left_w - 8.0) * 0.5;
+                            ui.horizontal(|ui| {
+                                let copy_url_btn = egui::Button::new(
+                                    RichText::new("Copy URL")
+                                        .size(12.0)
+                                        .color(Color32::from_rgb(212, 212, 216)),
+                                )
+                                .fill(Color32::from_rgb(20, 20, 20))
+                                .rounding(Rounding::same(8.0))
+                                .stroke(Stroke::NONE)
+                                .min_size(Vec2::new(half_left, 34.0));
+                                if ui.add(copy_url_btn).clicked() {
+                                    let url = format!("http://{addr_label}");
+                                    let _ = clipboard::set_text(&url);
+                                    self.status_override = Some("Copied URL".into());
+                                }
 
-                ui.add_space(10.0);
+                                ui.add_space(8.0);
 
-                // Primary action: Send to phone (or + Clear when outbox has items)
-                let outbox_count = self.outbox.lock().map(|g| g.len()).unwrap_or(0);
-                ui.horizontal(|ui| {
-                    let send_w = if outbox_count > 0 {
-                        ui.available_width() - 78.0
-                    } else {
-                        ui.available_width()
-                    };
-                    let send_label = if outbox_count > 0 {
-                        format!("Send to phone ({outbox_count})")
-                    } else {
-                        "Send to phone".to_string()
-                    };
-                    let send_btn = egui::Button::new(
-                        RichText::new(send_label)
-                            .size(13.5)
-                            .strong()
-                            .color(Color32::BLACK),
-                    )
-                    .fill(Color32::WHITE)
-                    .rounding(Rounding::same(9.0))
-                    .stroke(Stroke::NONE)
-                    .min_size(Vec2::new(send_w, 40.0));
-                    if ui.add(send_btn).clicked() {
-                        let outbox_ref = Arc::clone(&self.outbox);
-                        let ctx_clone = ctx.clone();
-                        std::thread::spawn(move || {
-                            if let Some(paths) = rfd::FileDialog::new().pick_files() {
-                                queue_files_to_outbox(&outbox_ref, &paths);
-                                ctx_clone.request_repaint();
+                                let copy_tok_btn = egui::Button::new(
+                                    RichText::new("Copy token")
+                                        .size(12.0)
+                                        .color(Color32::from_rgb(212, 212, 216)),
+                                )
+                                .fill(Color32::from_rgb(20, 20, 20))
+                                .rounding(Rounding::same(8.0))
+                                .stroke(Stroke::NONE)
+                                .min_size(Vec2::new(half_left, 34.0));
+                                if ui.add(copy_tok_btn).clicked() {
+                                    let _ = clipboard::set_text(&self.config.token);
+                                    self.status_override = Some("Copied token".into());
+                                }
+                            });
+                        },
+                    );
+
+                    ui.add_space(20.0);
+
+                    // Right column: Drop/Click to send to phone + folder/web actions
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(right_w, 260.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            let outbox_count = self.outbox.lock().map(|g| g.len()).unwrap_or(0);
+                            let is_hovering_drop = ctx.input(|i| !i.raw.hovered_files.is_empty());
+
+                            let drop_bg = if is_hovering_drop {
+                                Color32::from_rgb(28, 28, 28)
+                            } else {
+                                Color32::from_rgb(17, 17, 17)
+                            };
+
+                            let (drop_rect, drop_resp) = ui.allocate_exact_size(
+                                Vec2::new(right_w, 128.0),
+                                Sense::click(),
+                            );
+                            ui.painter().rect_filled(
+                                drop_rect,
+                                Rounding::same(12.0),
+                                drop_bg,
+                            );
+
+                            let center = drop_rect.center();
+                            ui.painter().circle_filled(
+                                egui::pos2(center.x, center.y - 14.0),
+                                18.0,
+                                Color32::from_rgb(28, 28, 28),
+                            );
+                            // Plus icon inside circle
+                            let plus_c = egui::pos2(center.x, center.y - 14.0);
+                            ui.painter().line_segment(
+                                [egui::pos2(plus_c.x - 7.0, plus_c.y), egui::pos2(plus_c.x + 7.0, plus_c.y)],
+                                Stroke::new(2.0_f32, Color32::WHITE),
+                            );
+                            ui.painter().line_segment(
+                                [egui::pos2(plus_c.x, plus_c.y - 7.0), egui::pos2(plus_c.x, plus_c.y + 7.0)],
+                                Stroke::new(2.0_f32, Color32::WHITE),
+                            );
+
+                            let drop_text = if outbox_count > 0 {
+                                format!("{outbox_count} ready for phone · click to add")
+                            } else {
+                                "Drop files or click to send to phone".to_string()
+                            };
+                            ui.painter().text(
+                                egui::pos2(center.x, center.y + 20.0),
+                                egui::Align2::CENTER_CENTER,
+                                drop_text,
+                                egui::FontId::proportional(12.5),
+                                Color32::from_rgb(161, 161, 170),
+                            );
+
+                            if drop_resp.clicked() {
+                                let outbox_ref = Arc::clone(&self.outbox);
+                                let ctx_clone = ctx.clone();
+                                std::thread::spawn(move || {
+                                    if let Some(paths) = rfd::FileDialog::new().pick_files() {
+                                        queue_files_to_outbox(&outbox_ref, &paths);
+                                        ctx_clone.request_repaint();
+                                    }
+                                });
                             }
-                        });
-                    }
 
-                    if outbox_count > 0 {
-                        ui.add_space(8.0);
-                        let clear_btn = egui::Button::new(
-                            RichText::new("Clear")
-                                .size(13.0)
-                                .color(Color32::from_rgb(161, 161, 170)),
-                        )
-                        .fill(Color32::from_rgb(22, 22, 22))
-                        .rounding(Rounding::same(9.0))
-                        .stroke(Stroke::NONE)
-                        .min_size(Vec2::new(70.0, 40.0));
-                        if ui.add(clear_btn).clicked() {
-                            if let Ok(mut g) = self.outbox.lock() {
-                                g.clear();
+                            ui.add_space(10.0);
+
+                            let half_right = (right_w - 8.0) * 0.5;
+                            ui.horizontal(|ui| {
+                                let folder_btn = egui::Button::new(
+                                    RichText::new("Phone files")
+                                        .size(13.0)
+                                        .strong()
+                                        .color(Color32::BLACK),
+                                )
+                                .fill(Color32::WHITE)
+                                .rounding(Rounding::same(9.0))
+                                .stroke(Stroke::NONE)
+                                .min_size(Vec2::new(half_right, 38.0));
+                                if ui.add(folder_btn).clicked() {
+                                    let _ = self.config.ensure_dirs();
+                                    let _ = open::that(&self.config.save_dir);
+                                }
+
+                                ui.add_space(8.0);
+
+                                if outbox_count > 0 {
+                                    let clear_btn = egui::Button::new(
+                                        RichText::new("Clear queue")
+                                            .size(13.0)
+                                            .color(Color32::from_rgb(237, 237, 237)),
+                                    )
+                                    .fill(Color32::from_rgb(22, 22, 22))
+                                    .rounding(Rounding::same(9.0))
+                                    .stroke(Stroke::NONE)
+                                    .min_size(Vec2::new(half_right, 38.0));
+                                    if ui.add(clear_btn).clicked() {
+                                        if let Ok(mut g) = self.outbox.lock() {
+                                            g.clear();
+                                        }
+                                    }
+                                } else {
+                                    let web_btn = egui::Button::new(
+                                        RichText::new("Web UI")
+                                            .size(13.0)
+                                            .color(Color32::from_rgb(237, 237, 237)),
+                                    )
+                                    .fill(Color32::from_rgb(22, 22, 22))
+                                    .rounding(Rounding::same(9.0))
+                                    .stroke(Stroke::NONE)
+                                    .min_size(Vec2::new(half_right, 38.0));
+                                    if ui.add(web_btn).clicked() {
+                                        let _ = open::that(format!("http://127.0.0.1:{}/", self.config.port));
+                                    }
+                                }
+                            });
+
+                            ui.add_space(12.0);
+
+                            let mut as_bitmap = self.image_as_bitmap.load(Ordering::Relaxed);
+                            if ui
+                                .checkbox(
+                                    &mut as_bitmap,
+                                    RichText::new("Paste as image")
+                                        .size(13.0)
+                                        .color(Color32::from_rgb(161, 161, 170)),
+                                )
+                                .changed()
+                            {
+                                self.image_as_bitmap.store(as_bitmap, Ordering::Relaxed);
+                                let mut updated = (*self.config).clone();
+                                updated.image_clipboard_mode = if as_bitmap {
+                                    ImageClipboardMode::Bitmap
+                                } else {
+                                    ImageClipboardMode::File
+                                };
+                                let _ = updated.save();
                             }
-                        }
-                    }
+
+                            ui.add_space(6.0);
+
+                            let footer_text = self
+                                .status_override
+                                .clone()
+                                .or_else(|| self.last_activity.lock().ok().map(|g| g.clone()))
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or_else(|| format!("v{} · Ready", env!("CARGO_PKG_VERSION")));
+
+                            ui.label(
+                                RichText::new(footer_text)
+                                    .size(12.0)
+                                    .color(Color32::from_rgb(113, 113, 122)),
+                            );
+                        },
+                    );
                 });
-
-                ui.add_space(8.0);
-
-                // Secondary row: Phone files + Web UI
-                ui.horizontal(|ui| {
-                    let folder_btn = egui::Button::new(
-                        RichText::new("Phone files")
-                            .size(13.5)
-                            .color(Color32::from_rgb(237, 237, 237)),
-                    )
-                    .fill(Color32::from_rgb(22, 22, 22))
-                    .rounding(Rounding::same(9.0))
-                    .stroke(Stroke::NONE)
-                    .min_size(Vec2::new(half, 38.0));
-                    if ui.add(folder_btn).clicked() {
-                        let _ = self.config.ensure_dirs();
-                        let _ = open::that(&self.config.save_dir);
-                    }
-
-                    ui.add_space(8.0);
-
-                    let web_btn = egui::Button::new(
-                        RichText::new("Web UI")
-                            .size(13.5)
-                            .color(Color32::from_rgb(237, 237, 237)),
-                    )
-                    .fill(Color32::from_rgb(22, 22, 22))
-                    .rounding(Rounding::same(9.0))
-                    .stroke(Stroke::NONE)
-                    .min_size(Vec2::new(half, 38.0));
-                    if ui.add(web_btn).clicked() {
-                        let _ = open::that(format!("http://127.0.0.1:{}/", self.config.port));
-                    }
-                });
-
-                ui.add_space(16.0);
-
-                // Image clipboard mode toggle
-                let mut as_bitmap = self.image_as_bitmap.load(Ordering::Relaxed);
-                ui.horizontal(|ui| {
-                    if ui
-                        .checkbox(
-                            &mut as_bitmap,
-                            RichText::new("Paste as image")
-                                .size(13.0)
-                                .color(Color32::from_rgb(161, 161, 170)),
-                        )
-                        .changed()
-                    {
-                        self.image_as_bitmap.store(as_bitmap, Ordering::Relaxed);
-                        let mut updated = (*self.config).clone();
-                        updated.image_clipboard_mode = if as_bitmap {
-                            ImageClipboardMode::Bitmap
-                        } else {
-                            ImageClipboardMode::File
-                        };
-                        let _ = updated.save();
-                    }
-                });
-
-                ui.add_space(14.0);
-
-                // Minimal 1-line status footer
-                let footer_text = self
-                    .status_override
-                    .clone()
-                    .or_else(|| self.last_activity.lock().ok().map(|g| g.clone()))
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| format!("v{} · Ready", env!("CARGO_PKG_VERSION")));
-
-                ui.label(
-                    RichText::new(footer_text)
-                        .size(12.0)
-                        .color(Color32::from_rgb(113, 113, 122)),
-                );
             });
     }
 }

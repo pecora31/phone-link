@@ -39,6 +39,7 @@ class MainActivity : AppCompatActivity() {
     private val pickedItems = mutableListOf<PickedItem>()
     private var outboxItems: List<OutboxItem> = emptyList()
     private var pollJob: Job? = null
+    private var hideProgressJob: Job? = null
     private lateinit var adapter: SelectedMediaAdapter
 
     private val filePickerLauncher = registerForActivityResult(
@@ -208,12 +209,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun scheduleHideProgress() {
+        hideProgressJob?.cancel()
+        hideProgressJob = scope.launch {
+            delay(2500)
+            UploadState.clear()
+            binding.progressWrap.visibility = View.GONE
+        }
+    }
+
     private fun observeUploadProgress() {
         scope.launch {
             UploadState.progress.collectLatest { state ->
                 if (state == null) {
                     binding.progressWrap.visibility = View.GONE
                     return@collectLatest
+                }
+                if (state.isUploading) {
+                    hideProgressJob?.cancel()
                 }
                 binding.progressWrap.visibility = View.VISIBLE
                 binding.txtProgLabel.text = state.label
@@ -228,6 +241,7 @@ class MainActivity : AppCompatActivity() {
                     state.doneMessage?.let {
                         Toast.makeText(this@MainActivity, it, Toast.LENGTH_SHORT).show()
                     }
+                    scheduleHideProgress()
                 }
             }
         }
@@ -273,6 +287,7 @@ class MainActivity : AppCompatActivity() {
     private fun downloadFromPc() {
         val items = outboxItems
         if (items.isEmpty()) return
+        hideProgressJob?.cancel()
         binding.btnDownloadPc.isEnabled = false
         binding.progressWrap.visibility = View.VISIBLE
 
@@ -307,6 +322,7 @@ class MainActivity : AppCompatActivity() {
             if (outboxItems.isEmpty()) {
                 binding.fromPcBanner.visibility = View.GONE
             }
+            scheduleHideProgress()
         }
     }
 

@@ -275,7 +275,11 @@ object TransFileClient {
                 val total = body.contentLength().let { if (it > 0) it else item.size }
                 val ext = item.name.substringAfterLast('.', "").lowercase()
                 val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
-                    ?: "application/octet-stream"
+                    ?: when (ext) {
+                        "jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "avif", "bmp" -> "image/*"
+                        "mp4", "mov", "mkv", "webm", "avi", "3gp", "m4v" -> "video/*"
+                        else -> "application/octet-stream"
+                    }
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val (collection, relPath) = when {
